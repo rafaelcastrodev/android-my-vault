@@ -1,6 +1,6 @@
 # ADR 0003 — Hierarquia de chaves, PIN e biometria
 
-**Status:** Proposta — aguarda aprovação antes do M3/M4
+**Status:** Aceita (2026-12-17) — opção B, PBKDF2, PIN de exatamente 6 dígitos
 
 ## Contexto
 
@@ -48,9 +48,12 @@ RF-01 (PIN próprio do app) e compartilha o segredo com a tela de bloqueio.
 Parâmetros (algoritmo, iterações, salt de 16 bytes) versionados no cabeçalho
 do slot.
 
-## Política proposta
+## Política
 
-- PIN numérico de no mínimo 6 dígitos.
+- PIN numérico de **exatamente 6 dígitos** (decisão do usuário; sem senha
+  alfanumérica nem comprimento variável). Espaço de 10^6 combinações: o custo da
+  KDF por tentativa e a vinculação ao Keystore do aparelho são a defesa contra
+  força bruta.
 - Atraso progressivo após 5 erros (30 s, dobrando até 1 h), contador persistido
   em armazenamento privado. Documentado que não impede ataque offline com root.
 - Sem apagamento automático após N tentativas (risco de perda acidental; não
@@ -60,7 +63,9 @@ do slot.
 - Perda de `K_pin` (reset de fábrica, limpeza de dados, falha do Keystore) =
   perda definitiva do Vault. Informado no primeiro acesso (RF-01).
 
-## Decisões pedidas
+## Decisão
 
-1. Opção B? 2. PBKDF2 ou Argon2id? 3. PIN mínimo de 6 dígitos?
-4. Política de atraso acima?
+- Opção B (slots PIN e biometria).
+- KDF: PBKDF2-HMAC-SHA256 da plataforma, iterações calibradas no aparelho.
+- PIN de exatamente 6 dígitos.
+- Atraso progressivo conforme a política acima; sem apagamento automático.

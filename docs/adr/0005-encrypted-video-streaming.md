@@ -1,6 +1,6 @@
 # ADR 0005 — Reprodução de vídeo criptografado com seek
 
-**Status:** Proposta — depende do ADR 0002; implementação no M11
+**Status:** Proposta — segue a opção A do ADR 0002 (aceito); revisar antes do M11
 
 ## Contexto
 

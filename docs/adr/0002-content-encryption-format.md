@@ -1,6 +1,6 @@
 # ADR 0002 — Criptografia e formato dos objetos
 
-**Status:** Proposta — aguarda aprovação antes do M3
+**Status:** Aceita (2026-12-17) — opção A
 
 ## Contexto
 
@@ -34,7 +34,7 @@ regra "não implementar criptografia própria".
 **C. libsodium `secretstream` (XChaCha20-Poly1305)**
 Madura, porém sequencial: não permite seek aleatório. Inadequada para vídeo.
 
-## Decisão proposta (A)
+## Decisão (A)
 
 - Um keyset Tink (DEK) com chave Streaming AEAD AES-256-GCM-HKDF para
   conteúdo e miniaturas; tamanho de segmento definido por benchmark no M3/M11

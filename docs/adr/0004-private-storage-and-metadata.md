@@ -1,6 +1,6 @@
 # ADR 0004 — Armazenamento privado e proteção de metadados
 
-**Status:** Proposta — aguarda aprovação antes do M2/M5
+**Status:** Aceita (2026-12-17) — SQLCipher e layout de diretórios
 
 ## Contexto
 
@@ -40,13 +40,9 @@ deixar a data em claro (vazamento) ou ordenar em memória (viola RF-08).
 **C. Sem criptografia de metadados (só FBE + sandbox)**
 Mais simples; não trata o risco 3 da spec.
 
-## Decisão proposta
+## Decisão
 
 - Opção A; arquivo do banco também em `noBackupFilesDir/vault/`.
 - `ImportOperation.sourceUri` apagada ao concluir/falhar a operação.
 - Preferências não secretas (tempo de bloqueio automático) em DataStore no
   armazenamento privado; nada sensível nelas.
-
-## Decisões pedidas
-
-1. SQLCipher (A)? 2. Layout de diretórios acima?
