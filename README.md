@@ -4,10 +4,11 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M4 concluído (PIN, biometria e bloqueio). O app cria o Vault no
-primeiro acesso, desbloqueia por PIN ou digital, abre o banco cifrado em
-runtime e bloqueia ao ir para segundo plano. Ainda não há acesso a mídia
-(importação no M6).
+**Estado:** M5 concluído (armazenamento privado de objetos cifrados). O app
+cria o Vault no primeiro acesso, desbloqueia por PIN ou digital, abre o banco
+cifrado em runtime, bloqueia ao ir para segundo plano e limpa temporários e
+órfãos após o primeiro desbloqueio. Ainda não há acesso a mídia (importação no
+M6).
 
 ## Requisitos
 
@@ -108,6 +109,30 @@ Detalhes e medições: ADR 0008.
   abre, troca o PIN e rotaciona a chave de conteúdo.
 - O vetor dourado do formato v1 (`app/src/test/resources/crypto/`) usa um
   keyset só de teste; ele garante que versões futuras continuem lendo o v1.
+
+## Armazenamento de objetos
+
+Detalhes: ADR 0010.
+
+- `noBackupFilesDir/vault/objects/` (conteúdo), `thumbs/` (miniaturas) e
+  `tmp/` (escritas em andamento); nomes de 32 caracteres hex aleatórios, sem
+  extensão.
+- Escrita (`VaultObjectStore`): checagem de espaço (estimativa + reserva de
+  64 MiB, `StorageManager.allocateBytes` quando só cabe limpando cache
+  alheio) → temporário com SHA-256 do texto claro → `fsync` → releitura e
+  decifragem completa → `ATOMIC_MOVE` → `fsync` do diretório. Falha ou
+  cancelamento apaga o temporário.
+- Erros: `StorageFull`, `ObjectMissing`, `ValidationFailed`, `Io`, sem
+  caminho na mensagem; corrupção na leitura como `VaultCryptoException`.
+- Manutenção uma vez por processo após o primeiro desbloqueio, cancelada no
+  bloqueio: apaga `tmp/` fora de escritas ativas, nomes inválidos e objetos
+  sem registro, e marca `ERROR` registros sem objeto. Erro de banco aborta
+  sem apagar nada. Com `media_items` vazio, objetos sem registro são mantidos
+  (proteção contra banco recriado).
+
+Os testes instrumentados de armazenamento usam `noBackupFilesDir/test-storage-*`
+(apagado ao fim), exceto o de privacidade, que usa o Vault real do app de
+teste como a `VaultTestRule`.
 
 ## Acesso (PIN, biometria e bloqueio)
 

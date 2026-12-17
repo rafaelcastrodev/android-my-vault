@@ -15,3 +15,4 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0007](0007-local-database-and-data-model.md) | Banco local: Room 3 + SQLCipher e modelo de dados | Aceita | — |
 | [0008](0008-crypto-vault-and-key-hierarchy.md) | Cofre criptográfico: formato, hierarquia de chaves e slot de PIN | Aceita | — |
 | [0009](0009-pin-biometrics-and-lock.md) | PIN, biometria e bloqueio | Aceita | — |
+| [0010](0010-private-object-storage.md) | Armazenamento privado e gerenciador de objetos cifrados | Aceita | — |

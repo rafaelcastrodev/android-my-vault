@@ -673,6 +673,17 @@ Critérios de aceite: - Nenhum objeto salvo em diretório público. - Nomes
 físicos não revelam conteúdo. - Escrita interrompida não produz item
 válido. - Limpeza de temporários funciona. - Leitura detecta corrupção.
 
+> **Concluído (ADR 0010).** `VaultObjectStore` grava em `tmp/`, valida
+> decifrando o temporário inteiro (SHA-256 e tamanho do texto claro) e move
+> atomicamente para `objects/` ou `thumbs/`; devolve o SHA-256 para o M6.
+> Espaço: ciphertext estimado + reserva de 64 MiB contra o
+> `StorageManager`; ENOSPC vira `StorageFull`. A limpeza de órfãos roda uma
+> vez por processo após o primeiro desbloqueio (não na inicialização, como
+> dizia o ADR 0004): apaga temporários, nomes inválidos e objetos sem
+> registro, e marca `ERROR` registros sem objeto. Com a tabela de mídias
+> vazia, objetos sem registro são mantidos (banco recriado). Nenhuma tela
+> nova; a importação real fica no M6.
+
 ### M6 --- Importação de uma mídia (vertical slice)
 
 **Objetivo:** importar um único arquivo de ponta a ponta, inicialmente

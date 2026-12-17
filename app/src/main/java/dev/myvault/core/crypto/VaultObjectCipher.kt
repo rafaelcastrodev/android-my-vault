@@ -116,10 +116,29 @@ class VaultObjectCipher(
         return DecryptingSeekableChannel(plaintext, tracker)
     }
 
+    /**
+     * Upper bound of the stored size of a new object holding [plaintextSize]
+     * bytes, with the primary key: envelope, Tink header, plaintext and one
+     * tag per segment. Exceeds the exact size by at most one tag (16 bytes).
+     */
+    fun ciphertextSizeUpperBound(plaintextSize: Long): Long {
+        require(plaintextSize >= 0) { "plaintextSize must not be negative" }
+        val segmentSize = checkNotNull(keyset.segmentSizeBytes(keyset.primaryKeyId)).toLong()
+        val plaintextPerSegment = segmentSize - TAG_SIZE
+        val segments = (plaintextSize + TINK_HEADER_SIZE) / plaintextPerSegment + 1
+        return VaultObjectFormat.HEADER_SIZE + TINK_HEADER_SIZE + plaintextSize + segments * TAG_SIZE
+    }
+
     private fun primary() =
         checkNotNull(keyset.primitive(keyset.primaryKeyId)) to
             ObjectHeader(VaultObjectFormat.CURRENT_VERSION, keyset.primaryKeyId)
 
     private fun keyFor(header: ObjectHeader) =
         keyset.primitive(header.keyId) ?: throw VaultCryptoException.KeyNotFound()
+
+    private companion object {
+        /** Tink header for 32-byte keys: length byte, salt (32), nonce prefix (7). */
+        const val TINK_HEADER_SIZE = 40L
+        const val TAG_SIZE = 16L
+    }
 }

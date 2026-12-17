@@ -14,8 +14,17 @@ import dev.myvault.core.security.KeystoreBiometricKeyStore
 import dev.myvault.core.security.KeystoreSlotKeyStore
 import dev.myvault.core.security.PinAttemptLimiter
 import dev.myvault.core.security.VaultKeyManager
+import dev.myvault.core.session.UnlockMaintenance
 import dev.myvault.core.session.VaultAccess
 import dev.myvault.core.session.VaultSession
+import dev.myvault.core.storage.ActiveObjectNames
+import dev.myvault.core.storage.ErrnoStorageErrorClassifier
+import dev.myvault.core.storage.SpacePolicy
+import dev.myvault.core.storage.StorageManagerSpaceProbe
+import dev.myvault.core.storage.VaultObjectStore
+import dev.myvault.core.storage.VaultStorageLayout
+import dev.myvault.data.media.ObjectReconciler
+import dev.myvault.data.media.RoomObjectReferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -60,6 +69,32 @@ class AppContainer(
             biometricAvailability = AndroidBiometricAvailability(appContext),
             scope = applicationScope,
         )
+
+    private val storageLayout = VaultStorageLayout.default(appContext)
+
+    /** Names with a write in progress; shared by the store and maintenance (ADR 0010, D3). */
+    private val activeObjectNames = ActiveObjectNames()
+
+    /** Encrypted object files (ADR 0010); the importer (M6) is its first user. */
+    val objectStore =
+        VaultObjectStore(
+            layout = storageLayout,
+            spacePolicy = SpacePolicy(StorageManagerSpaceProbe(appContext, storageLayout.root)),
+            errors = ErrnoStorageErrorClassifier,
+            activeNames = activeObjectNames,
+        )
+
+    /** Orphan maintenance, once per process after the first unlock; cancelled by each lock. */
+    val storageMaintenance =
+        UnlockMaintenance(session.isUnlocked, session.generations, applicationScope) {
+            val handle = session.databaseOrNull() ?: return@UnlockMaintenance false
+            ObjectReconciler(storageLayout, RoomObjectReferences(handle.database), activeObjectNames).reconcile()
+            true
+        }
+
+    init {
+        storageMaintenance.start()
+    }
 }
 
 /** The container of the running [VaultApplication], for ViewModel factories. */

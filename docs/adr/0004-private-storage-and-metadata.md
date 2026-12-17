@@ -1,6 +1,7 @@
 # ADR 0004 — Armazenamento privado e proteção de metadados
 
-**Status:** Aceita (2026-12-17) — SQLCipher e layout de diretórios
+**Status:** Aceita (2026-12-17) — SQLCipher e layout de diretórios;
+armazenamento físico implementado no M5 (ADR 0010)
 
 ## Contexto
 
@@ -9,7 +10,9 @@ físicos sem relação com o original; Room não criptografa o banco; datas, MIM
 dimensões e pastas também são sensíveis. A galeria ordena por data com
 Paging 3, sem materializar a biblioteca (RF-08).
 
-## Armazenamento físico (proposta)
+## Armazenamento físico
+
+Implementado no M5; escrita, espaço livre e manutenção em detalhe no ADR 0010.
 
 - Raiz: `Context.noBackupFilesDir/vault/` (armazenamento credential-encrypted
   padrão). A documentação de Auto Backup declara esse diretório sempre
@@ -17,10 +20,18 @@ Paging 3, sem materializar a biblioteca (RF-08).
 - Subdiretórios: `objects/`, `thumbs/`, `tmp/`, `keys/` (slots do ADR 0003;
   `keys/pin.slot` implementado no M3, ADR 0008).
 - Nome físico: 128 bits aleatórios em hex, sem extensão.
-- Escrita: `tmp/` → `fsync` → validação autenticada → `Files.move(ATOMIC_MOVE)`
-  para o destino (mesmo sistema de arquivos).
-- Na inicialização: apagar `tmp/` e reconciliar órfãos (arquivo sem registro
-  e sem `ImportOperation` ativa; registro sem arquivo → estado de erro).
+- Diretórios planos (sem subdiretórios por prefixo).
+- Escrita: `tmp/` → `fsync` → validação autenticada (decifragem completa
+  comparando SHA-256 e tamanho do texto claro) → `Files.move(ATOMIC_MOVE)`
+  para o destino (mesmo sistema de arquivos) → `fsync` do diretório. Antes,
+  checagem de espaço livre com reserva de 64 MiB (ADR 0010, D1 e D2).
+- Limpeza de `tmp/` e reconciliação de órfãos (arquivo sem registro; registro
+  sem arquivo → `ERROR`). **Alterado no M5 (ADR 0010, D3):** roda uma vez por
+  processo após o primeiro desbloqueio, e não na inicialização, porque a
+  consulta de referências exige o banco, que só abre desbloqueado. "Sem
+  `ImportOperation` ativa" virou o registro de escritas ativas em memória: um
+  nome fica protegido até a transação que o grava terminar.
+- Exclusão por `File.delete`, sem sobrescrita (spec 2.2, risco 7).
 - `android:hasFragileUserData` mantido no padrão (`false`): as chaves do
   Keystore são apagadas na desinstalação, então manter os dados não os
   tornaria recuperáveis.
