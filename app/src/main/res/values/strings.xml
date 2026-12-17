@@ -1,4 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Vault</string>
+
+    <!-- Common actions -->
+    <string name="action_lock">Bloquear</string>
+    <string name="action_retry">Tentar novamente</string>
+    <string name="feature_not_available">Ainda não disponível nesta versão.</string>
+
+    <!-- Status states -->
+    <string name="status_loading">Carregando</string>
+    <string name="status_error_title">Algo deu errado</string>
+    <string name="status_error_message">Não foi possível carregar o conteúdo.</string>
+
+    <!-- Navigation -->
+    <string name="nav_gallery">Galeria</string>
+    <string name="nav_folders">Pastas</string>
+    <string name="nav_settings">Configurações</string>
+
+    <!-- Lock -->
+    <string name="lock_title">Vault bloqueado</string>
+    <string name="lock_prompt">Digite seu PIN</string>
+    <string name="pin_dots_description">Dígitos digitados: %1$d de %2$d</string>
+    <string name="pin_backspace">Apagar dígito</string>
+
+    <!-- Gallery -->
+    <string name="gallery_title">Todas as mídias</string>
+    <string name="gallery_import">Importar</string>
+    <string name="gallery_empty_title">Nenhuma mídia</string>
+    <string name="gallery_empty_message">Fotos e vídeos importados aparecerão aqui.</string>
+
+    <!-- Folders -->
+    <string name="folders_title">Pastas</string>
+    <string name="folders_create">Nova pasta</string>
+    <string name="folders_empty_title">Nenhuma pasta</string>
+    <string name="folders_empty_message">Crie pastas para organizar suas mídias. Mídias sem pasta continuam em Todas as mídias.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Configurações</string>
+    <string name="settings_section_security">Segurança</string>
+    <string name="settings_lock_now">Bloquear agora</string>
+    <string name="settings_lock_now_summary">Exige o PIN para voltar ao Vault</string>
+    <string name="settings_change_pin">Alterar PIN</string>
+    <string name="settings_biometrics">Biometria</string>
+    <string name="settings_auto_lock">Bloqueio automático</string>
+    <string name="settings_coming_soon">Em breve</string>
 </resources>

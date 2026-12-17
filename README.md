@@ -4,7 +4,9 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M0 concluído (base do projeto). Ainda não há funcionalidade.
+**Estado:** M1 concluído (navegação e design system). Ainda não há acesso a
+mídia nem autenticação real: a tela de bloqueio aceita qualquer sequência de 6
+dígitos até o M4.
 
 ## Requisitos
 
@@ -46,7 +48,13 @@ Use o `adb` do SDK (`$ANDROID_HOME/platform-tools/adb`); misturar versões do
 ## Estrutura
 
 Módulo único `app`, pacote `dev.myvault`, subpacotes por responsabilidade
-(`core/*`, `data/*`, `domain/*`, `feature/*`), conforme a seção 3.3 da spec.
+(`core/*`, `data/*`, `domain/*`, `feature/*`), conforme a seção 3.3 da spec,
+mais `app/` (raiz da UI, portão de bloqueio e navegação) e
+`core/designsystem/` (tema e componentes). Rotas e componentes:
+[`docs/navigation.md`](docs/navigation.md).
+
+Ícones: [Material Symbols](https://github.com/google/material-design-icons)
+(Apache 2.0), copiados como vector drawables em `res/drawable/ic_*.xml`.
 
 ## Limites
 
