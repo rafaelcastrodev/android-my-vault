@@ -1,0 +1,958 @@
+# Especificação do Projeto --- Vault Android
+
+**Versão:** 1.0\
+**Data:** 17/12/2026\
+**Status:** Especificação inicial para implementação\
+**Plataforma:** Android\
+**Perfil de uso:** aplicativo pessoal, um único
+aparelho, sem nuvem e sem backup.
+
+------------------------------------------------------------------------
+
+## 1. Visão geral
+
+Desenvolver um aplicativo Android nativo que funcione como uma galeria
+privada de fotos e vídeos. O usuário poderá importar mídias existentes
+no aparelho para um espaço privado e criptografado, organizá-las em
+pastas internas e visualizá-las/reproduzi-las dentro do próprio
+aplicativo.
+
+Após a importação bem-sucedida, o aplicativo deverá solicitar a exclusão
+do arquivo original da área compartilhada do Android. A mídia deverá
+permanecer acessível pelo Vault, mas não como arquivo comum na galeria
+ou em outros aplicativos.
+
+O aplicativo não terá contas, backend, sincronização, anúncios,
+telemetria ou backup em nuvem.
+
+### 1.1 Objetivos principais
+
+1.  Armazenar fotos e vídeos em espaço privado do aplicativo.
+2.  Criptografar os arquivos em repouso.
+3.  Proteger as chaves usando Android Keystore.
+4.  Permitir navegação em galeria unificada de fotos e vídeos.
+5.  Reproduzir vídeos e visualizar imagens sem exportá-los
+    permanentemente.
+6.  Criar pastas virtuais para organização.
+7.  Carregar a biblioteca incrementalmente, sem buscar/descriptografar
+    toda a coleção de uma vez.
+8.  Excluir os originais compartilhados somente depois de verificar a
+    importação.
+9.  Funcionar offline e sem backup automático.
+
+### 1.2 Não objetivos
+
+-   Sincronização entre dispositivos.
+-   Login, cadastro ou múltiplos perfis.
+-   Servidor, API ou banco remoto.
+-   Backup ou recuperação em nuvem.
+-   Compartilhamento automático com outros aplicativos.
+-   Edição ou edição avançada de fotos/vídeos.
+-   Promessa de apagamento forense ou sobrescrita física garantida.
+-   Proteção contra aparelho comprometido, root, malware com privilégios
+    elevados ou extração física avançada.
+
+------------------------------------------------------------------------
+
+## 2. Princípios e limites de segurança
+
+### 2.1 Regra de armazenamento
+
+A cópia operacional de cada mídia deve residir no diretório privado
+interno do aplicativo, em formato criptografado. Não armazenar originais
+descriptografados em diretórios públicos, MediaStore, Downloads, cache
+compartilhado ou armazenamento externo.
+
+### 2.2 Limite da exclusão do original
+
+O Android controla o acesso e a exclusão de mídias compartilhadas. O
+aplicativo deve usar as APIs oficiais e solicitar a autorização
+necessária ao usuário.
+
+-   Usar Android Photo Picker ou Storage Access Framework para seleção.
+-   Para exclusão de mídias gerenciadas pelo MediaStore, usar
+    `MediaStore.createDeleteRequest()` quando aplicável e suportado.
+-   Tratar a exclusão como uma operação autorizada pelo usuário, não
+    como uma garantia silenciosa.
+-   Verificar o resultado da operação.
+-   Informar claramente arquivos que não puderam ser excluídos.
+-   Não afirmar que foram removidas cópias em Google Fotos, serviços de
+    nuvem, lixeiras de outros aplicativos, backups anteriores, cópias em
+    mensageiros ou caches de terceiros.
+-   Não prometer sobrescrita física segura em flash/UFS; o sistema de
+    arquivos e o controlador de armazenamento estão fora do controle do
+    aplicativo.
+
+### 2.3 Criptografia
+
+-   Usar criptografia autenticada AES-256-GCM para conteúdo.
+-   Gerar nonce/IV único por operação de criptografia; nunca reutilizar
+    nonce com a mesma chave.
+-   Usar uma chave de dados aleatória (DEK) para criptografar mídias.
+-   Proteger a DEK por uma chave de proteção armazenada no Android
+    Keystore, ou usar envelope encryption equivalente bem documentada.
+-   Não armazenar chaves ou PIN em texto puro.
+-   Não implementar algoritmos criptográficos próprios.
+-   Usar bibliotecas/API criptográficas mantidas e revisar
+    cuidadosamente a estratégia de derivação/proteção do PIN.
+-   Definir política de rotação/versionamento de chaves e formato dos
+    arquivos desde o início.
+
+### 2.4 PIN e biometria
+
+-   O PIN não deve ser usado diretamente como chave AES.
+-   A biometria deve desbloquear uma operação criptográfica protegida
+    pelo Android Keystore, quando possível.
+-   Definir o comportamento para biometria indisponível, removida ou
+    alterada.
+-   Não criar uma porta dos fundos de recuperação: sem backup, perda da
+    chave pode significar perda definitiva dos arquivos.
+-   Considerar limite progressivo de tentativas e atraso entre
+    tentativas. Não alegar que isso impede ataques offline se o material
+    de verificação puder ser extraído.
+-   A política de autenticação deve ser documentada e testada nos
+    aparelhos-alvo.
+
+### 2.5 Superfície de exposição
+
+-   Aplicar `FLAG_SECURE` nas telas sensíveis para reduzir screenshots e
+    captura por tarefas recentes.
+-   Excluir o conteúdo do Vault de backups Android e transferência de
+    dispositivo por configuração explícita no manifesto e regras de
+    backup aplicáveis à versão-alvo.
+-   Não solicitar permissão `INTERNET`; verificar que nenhuma
+    dependência adicione uso de rede.
+-   Não registrar nomes de arquivos, caminhos, metadados privados,
+    conteúdo ou chaves em logs.
+-   Evitar conteúdo sensível em notificações, clipboard, intents e
+    analytics.
+-   Limpar buffers e recursos em memória quando possível, reconhecendo
+    que a linguagem/runtime não garante apagamento perfeito de todas as
+    cópias em RAM.
+-   Não expor arquivos por `FileProvider` ou URI compartilhável, exceto
+    se uma futura funcionalidade de exportação explícita for aprovada.
+
+------------------------------------------------------------------------
+
+## 3. Plataforma e tecnologias
+
+### 3.1 Stack preferencial
+
+-   Kotlin.
+-   Jetpack Compose para interface.
+-   AndroidX Activity / Lifecycle / Navigation conforme necessário.
+-   Room para metadados locais.
+-   Paging 3 para paginação.
+-   `LazyVerticalGrid` ou `LazyColumn` do Compose para apresentação
+    incremental.
+-   Android Photo Picker para seleção de fotos/vídeos; Storage Access
+    Framework como alternativa para fontes/documentos que não estejam
+    disponíveis no Photo Picker.
+-   MediaStore para consultar/solicitar exclusão de itens compartilhados
+    quando aplicável.
+-   Android Keystore para proteção de chaves.
+-   AndroidX Biometric para autenticação biométrica.
+-   Android Media3 / ExoPlayer para vídeo.
+-   Coil (ou solução equivalente mantida) para imagens, com integração
+    de carregamento que não persista conteúdo descriptografado em cache
+    público.
+-   WorkManager somente se necessário para tarefas persistentes;
+    importação deve ter estado recuperável e não depender de execução
+    irrestrita em background.
+
+### 3.2 Decisões de implementação
+
+-   Usar versões estáveis e compatíveis das bibliotecas no momento da
+    implementação; não fixar versões antigas sem motivo.
+-   Definir `minSdk` e `targetSdk` com base no aparelho Android de
+    desenvolvimento e nas exigências atuais da Play Store, mesmo que o
+    app seja instalado localmente.
+-   Priorizar APIs modernas e evitar permissões amplas de armazenamento.
+-   Não usar root, acessibilidade ou permissões especiais para tentar
+    contornar o modelo de segurança Android.
+-   Manter arquitetura modular por camadas, sem criar módulos Gradle
+    excessivos antes de haver necessidade.
+
+### 3.3 Organização lógica sugerida
+
+Pode começar como um único módulo `app`, organizado em pacotes por
+responsabilidade:
+
+-   `core/crypto`
+-   `core/storage`
+-   `core/database`
+-   `core/security`
+-   `data/media`
+-   `data/folder`
+-   `domain/model`
+-   `domain/repository`
+-   `domain/usecase`
+-   `feature/lock`
+-   `feature/gallery`
+-   `feature/viewer`
+-   `feature/video`
+-   `feature/folders`
+-   `feature/import`
+-   `feature/settings`
+
+Extrair módulos Gradle separados apenas quando houver benefício claro.
+
+------------------------------------------------------------------------
+
+## 4. Requisitos funcionais
+
+### RF-01 --- Primeiro acesso e configuração
+
+-   No primeiro uso, orientar o usuário a criar um PIN.
+-   Oferecer habilitação de biometria se o dispositivo suportar.
+-   Explicar que não existe recuperação em nuvem e que a perda das
+    chaves pode tornar os arquivos irrecuperáveis.
+-   Não criar conta.
+
+### RF-02 --- Desbloqueio
+
+-   Exigir autenticação ao abrir o app ou retornar após o período de
+    bloqueio configurado.
+-   Permitir PIN e biometria, se habilitada.
+-   Bloquear novamente ao enviar o app para segundo plano, conforme
+    política configurável e segura.
+-   Exibir erro genérico; não revelar informações internas.
+
+### RF-03 --- Importação de mídias
+
+-   Permitir selecionar uma ou várias fotos e vídeos.
+-   Aceitar formatos suportados pelo Android e identificar MIME type
+    real.
+-   Copiar o conteúdo selecionado para armazenamento privado.
+-   Criptografar durante a cópia, preferencialmente em fluxo, sem
+    carregar o arquivo inteiro na RAM.
+-   Calcular hash de integridade durante a leitura e validar a cópia
+    criptografada por leitura/verificação autenticada.
+-   Registrar estado da importação para recuperação após encerramento
+    inesperado.
+-   Não excluir o original antes da confirmação de integridade e
+    persistência dos metadados.
+-   Após validação, solicitar exclusão do original.
+-   Apresentar resultado por item: importado e original excluído;
+    importado, mas original não excluído; falha na importação.
+-   Se a importação falhar, manter o original intacto e limpar de forma
+    segura os arquivos parciais do Vault.
+
+### RF-04 --- Galeria unificada
+
+-   Exibir fotos e vídeos juntos por padrão.
+-   Mostrar miniatura, tipo de mídia e data.
+-   Ordenar por data original quando disponível, com fallback para data
+    de importação.
+-   Oferecer ordenação mais recente/mais antiga.
+-   Não exigir que o usuário abra pastas para encontrar mídias.
+-   Distinguir visualmente vídeos de imagens.
+
+### RF-05 --- Pastas virtuais
+
+-   Criar, renomear e excluir pastas.
+-   Listar conteúdo de uma pasta.
+-   Mover um ou vários itens entre pastas.
+-   Permitir mídia sem pasta (raiz/todas as mídias).
+-   A galeria "Todas as mídias" deve incluir itens de todas as pastas.
+-   Excluir uma pasta não deve excluir suas mídias: os itens retornam
+    para "sem pasta", após confirmação.
+-   Evitar duplicação física ao mover itens; alterar apenas a referência
+    `folderId` no banco.
+
+### RF-06 --- Visualizador de imagens
+
+-   Abrir imagem em tela cheia.
+-   Navegar para anterior/próxima por gesto horizontal.
+-   Zoom por pinça e pan.
+-   Carregar a imagem sob demanda.
+-   Não criar cópia descriptografada permanente.
+-   Tratar orientação e metadados de rotação.
+-   Fechar e liberar recursos ao sair.
+
+### RF-07 --- Player de vídeo
+
+-   Reproduzir dentro do aplicativo.
+-   Controles de play/pause, seek, duração, volume e tela cheia.
+-   Suportar formatos/codecs disponíveis no dispositivo, apresentando
+    mensagem clara quando incompatível.
+-   Usar leitura incremental/descriptografia em fluxo; não carregar
+    vídeo inteiro na RAM.
+-   Não criar arquivo temporário descriptografado permanente.
+-   Interromper e liberar recursos ao sair do player.
+
+### RF-08 --- Paginação e desempenho
+
+-   Usar Room + Paging 3 para carregar metadados em páginas.
+-   Tamanho inicial de página sugerido: 40 itens, ajustável após testes.
+-   Buscar próxima página conforme aproximação do fim da lista.
+-   Descriptografar/carregar apenas miniaturas visíveis ou próximas da
+    viewport.
+-   Limitar cache em memória.
+-   Nunca consultar e materializar toda a biblioteca para montar a tela
+    inicial.
+-   Usar chaves estáveis de item no Compose.
+-   Não executar descriptografia pesada na thread principal.
+-   Evitar consultas N+1; carregar dados de pasta e mídia de forma
+    eficiente.
+
+### RF-09 --- Miniaturas
+
+-   Gerar miniatura durante a importação, sem manter imagem desprotegida
+    em diretório público.
+-   Criptografar miniaturas separadamente ou no mesmo envelope de
+    segurança, com nonce exclusivo.
+-   Armazenar miniaturas no diretório privado.
+-   Carregar miniaturas sob demanda.
+-   Se miniatura estiver ausente/corrompida, gerar novamente a partir do
+    original criptografado, se possível.
+-   Não permitir que bibliotecas de imagem gravem cache em diretório
+    compartilhado.
+-   Documentar e testar o comportamento de cache em disco e memória da
+    biblioteca escolhida.
+
+### RF-10 --- Exclusão dentro do Vault
+
+-   Permitir excluir uma ou várias mídias.
+-   Solicitar confirmação.
+-   Remover metadados e arquivos criptografados associados.
+-   Remover miniaturas e resíduos temporários controlados pelo app.
+-   Explicar que exclusão lógica/remoção de arquivo não equivale a
+    sobrescrita forense garantida em armazenamento flash.
+
+### RF-11 --- Configurações
+
+-   Alterar PIN com autenticação atual.
+-   Habilitar/desabilitar biometria.
+-   Configurar bloqueio automático.
+-   Exibir versão do app e informações de armazenamento, sem revelar
+    caminhos internos.
+-   Exibir aviso sobre perda definitiva de dados em caso de
+    desinstalação, perda de chave ou dano ao aparelho.
+
+------------------------------------------------------------------------
+
+## 5. Requisitos não funcionais
+
+-   Interface em português brasileiro inicialmente.
+-   Interface escura como padrão, salvo decisão posterior.
+-   Layout adaptável a diferentes tamanhos de tela.
+-   Acessibilidade básica: descrições de ícones, contraste e alvos de
+    toque adequados.
+-   Fluidez em bibliotecas grandes; evitar operações pesadas na UI
+    thread.
+-   Nenhuma dependência de rede em runtime.
+-   Nenhum log contendo dados privados.
+-   Estados de erro claros e recuperáveis.
+-   Importação resiliente a interrupções.
+-   Testes unitários para criptografia, repositórios e estados de
+    importação.
+-   Testes instrumentados para fluxo Android de seleção/exclusão,
+    biometria e reprodução.
+-   Compatibilidade com rotação/orientação e ciclo de vida Android.
+
+------------------------------------------------------------------------
+
+## 6. Modelo de dados inicial
+
+O modelo final deve ser revisado antes da primeira migração Room.
+
+### Folder
+
+-   `id`: UUID/string, chave primária.
+-   `nameEncrypted` ou nome protegido por camada de criptografia de
+    metadados.
+-   `createdAt`: timestamp.
+-   `updatedAt`: timestamp.
+
+### MediaItem
+
+-   `id`: UUID/string, chave primária.
+-   `folderId`: UUID opcional, chave estrangeira para Folder.
+-   `encryptedObjectName`: nome aleatório, sem nome original.
+-   `encryptedThumbnailName`: nome aleatório.
+-   `mimeType`: considerar se é metadado sensível; proteger se
+    necessário.
+-   `mediaKind`: IMAGE ou VIDEO.
+-   `fileSize`: proteger se for parte do modelo de privacidade.
+-   `originalDate`: metadado extraído, protegido.
+-   `importedAt`: data de importação, protegida se necessário.
+-   `duration`: opcional para vídeo, protegida.
+-   `width`, `height`: opcionais, protegidos.
+-   `encryptionVersion`: versão do formato criptográfico.
+-   `importStatus`: estado de processamento, sem conteúdo sensível.
+
+### ImportOperation
+
+-   `id`: UUID.
+-   `sourceUri`: temporário e mantido apenas enquanto necessário; não
+    persistir além do necessário.
+-   `mediaItemId`: opcional.
+-   `status`: SELECTED, COPYING, ENCRYPTING, VERIFYING,
+    READY_TO_DELETE_ORIGINAL, ORIGINAL_DELETE_REQUESTED, COMPLETED,
+    ORIGINAL_REMAINS, FAILED.
+-   `createdAt`, `updatedAt`.
+-   `errorCode`: código interno sem caminho ou conteúdo sensível.
+
+### Regras de dados
+
+-   Nunca usar nome original ou caminho original como nome físico do
+    objeto criptografado.
+-   Não guardar URI de origem indefinidamente.
+-   Usar transações Room para consistência de metadados.
+-   Definir política para registros órfãos e limpeza de operações
+    incompletas.
+-   Considerar criptografia de metadados do banco; Room por si só não
+    criptografa o banco.
+
+------------------------------------------------------------------------
+
+## 7. Formato de armazenamento criptografado
+
+Projetar e documentar um formato versionado para arquivos
+criptografados. Não concatenar dados sem framing definido.
+
+O formato deve permitir: - Identificar versão do formato. - Identificar
+algoritmo/parametrização. - Armazenar nonce/IV. - Armazenar dados
+autenticados. - Detectar truncamento e corrupção. - Ler vídeos em fluxo
+ou em blocos autenticados.
+
+### Importante para vídeos
+
+AES-GCM aplicado como uma única operação exige estratégia de leitura
+compatível com o tamanho do arquivo e com o streaming. Não presumir que
+`CipherInputStream` simples seja suficiente para seek aleatório e
+reprodução eficiente.
+
+Avaliar uma destas abordagens: 1. Arquivo dividido em blocos
+independentes autenticados, cada bloco com nonce único e índice
+associado como AAD; ou 2. Formato de streaming criptográfico maduro,
+auditável e compatível com seek.
+
+O player Media3 deve receber uma implementação de `DataSource` que leia
+e descriptografe os blocos sob demanda. Seek deve mapear corretamente
+offsets lógicos para blocos físicos e validar a autenticação de cada
+bloco. Definir tamanhos de bloco e overhead por testes, não por
+suposição.
+
+A implementação criptográfica deve ser isolada em `core/crypto` e
+coberta por testes de round-trip, corrupção, truncamento, reordenação de
+blocos, nonce e seek.
+
+------------------------------------------------------------------------
+
+## 8. Fluxo transacional de importação
+
+1.  Usuário seleciona uma mídia via seletor do Android.
+2.  Criar `ImportOperation`.
+3.  Abrir URI de origem e confirmar que é legível.
+4.  Ler metadados mínimos necessários.
+5.  Criar arquivo criptografado temporário no diretório privado.
+6.  Ler origem em fluxo e criptografar para o destino.
+7.  Gerar miniatura em fluxo/área temporária privada controlada e
+    criptografá-la.
+8.  Validar integridade do objeto criptografado lendo e autenticando o
+    conteúdo.
+9.  Renomear/mover atomicamente o temporário para o nome definitivo no
+    diretório privado.
+10. Persistir `MediaItem` e marcar pronto para exclusão do original em
+    transação Room.
+11. Solicitar exclusão do original usando API Android adequada e
+    consentimento quando exigido.
+12. Atualizar estado com o resultado.
+13. Limpar temporários e URI de origem quando não forem mais
+    necessários.
+
+### Falhas e recuperação
+
+-   Falha antes da validação: original permanece; remover temporários
+    parciais.
+-   Falha depois da validação e antes da exclusão: manter mídia no Vault
+    e informar que original ainda existe.
+-   Usuário cancela solicitação de exclusão: manter mídia no Vault e
+    informar claramente.
+-   Processo encerrado durante importação: ao reiniciar, reconciliar
+    operações incompletas; nunca apagar original automaticamente sem uma
+    nova verificação de integridade e uma política explícita.
+-   Não repetir exclusão sem verificar estado atual do original.
+-   Evitar duplicação quando o usuário tentar importar novamente a mesma
+    URI; oferecer comportamento previsível.
+
+**A exclusão do original deve ser uma etapa separada e explícita após a
+confirmação da cópia.** O aplicativo não deve prometer que toda origem
+será apagável: documentos de provedores, arquivos em nuvem ou URIs SAF
+podem ter semânticas diferentes.
+
+------------------------------------------------------------------------
+
+## 9. Navegação e telas
+
+### 9.1 Bloqueio
+
+-   Campo/teclado numérico de PIN.
+-   Ação biométrica se habilitada.
+-   Mensagens genéricas de erro.
+-   Sem mostrar prévias de conteúdo privado.
+
+### 9.2 Galeria principal
+
+-   Barra superior com título e ações essenciais.
+-   Grade de miniaturas mista.
+-   Indicador visual discreto para vídeos e duração.
+-   Acesso a pastas.
+-   Ação de importar.
+-   Paginação incremental.
+
+### 9.3 Pastas
+
+-   Lista ou grade de pastas.
+-   Criar pasta.
+-   Abrir pasta.
+-   Renomear/excluir.
+-   Menu de movimentação de itens.
+
+### 9.4 Visualizador
+
+-   Foto em tela cheia.
+-   Zoom/pan.
+-   Navegação anterior/próxima.
+-   Ações de mover para pasta e excluir.
+-   Evitar exibir nome original por padrão.
+
+### 9.5 Player
+
+-   Reprodução inline/tela cheia.
+-   Controles padrão.
+-   Ações de mover para pasta e excluir.
+-   Encerrar reprodução e liberar fonte ao sair.
+
+### 9.6 Importação
+
+-   Seletor nativo Android.
+-   Progresso por arquivo e progresso total.
+-   Estados: copiando, criptografando, verificando, solicitando exclusão
+    e concluído.
+-   Resumo final com itens cujo original não foi excluído.
+
+------------------------------------------------------------------------
+
+## 10. Milestones de implementação
+
+Cada milestone deve ser implementado em uma sessão ou conjunto pequeno
+de sessões, com escopo fechado, critérios de aceite e commit próprio.
+Não avançar para o próximo milestone enquanto os critérios do atual não
+forem atendidos.
+
+### M0 --- Preparação do projeto e decisões técnicas
+
+**Objetivo:** criar a base e registrar decisões que impactam segurança e
+compatibilidade.
+
+Tarefas: - Criar projeto Android Kotlin + Compose. - Definir `minSdk`,
+`targetSdk` e versões estáveis das dependências. - Configurar Git e
+estrutura de pacotes. - Configurar lint, formatação e testes. -
+Configurar manifesto sem permissão INTERNET. - Configurar exclusão de
+backup e transferência. - Criar `README.md` com instruções de build. -
+Registrar ADRs (Architecture Decision Records) para criptografia,
+chaves, armazenamento e vídeo em streaming.
+
+Critérios de aceite: - App vazio compila e inicia. - Nenhuma permissão
+de rede no manifesto final. - Backup/transferência desabilitados
+conforme APIs atuais. - Build e testes básicos executam. - Decisões
+críticas documentadas.
+
+### M1 --- Esqueleto de navegação e design system
+
+**Objetivo:** criar estrutura visual sem dados reais.
+
+Tarefas: - Definir tema escuro. - Criar navegação entre bloqueio,
+galeria, pastas e configurações. - Criar componentes reutilizáveis. -
+Criar estados vazios, carregando e erro. - Criar telas de placeholder.
+
+Critérios de aceite: - Navegação funcional. - UI adapta-se a diferentes
+tamanhos. - Sem acesso a mídia ainda. - Componentes e rotas
+documentados.
+
+### M2 --- Banco local e repositórios
+
+**Objetivo:** persistir pastas, mídias e operações.
+
+Tarefas: - Implementar Room. - Criar entidades, DAOs e migrações. -
+Implementar repositórios e casos de uso. - Criar testes de CRUD e
+integridade referencial. - Implementar nomes UUID e política de
+metadados protegidos. - Não persistir URIs de origem além do período
+necessário.
+
+Critérios de aceite: - Criar/renomear/excluir pastas. -
+Criar/listar/remover registros de mídia de teste. - Mover mídia entre
+pastas sem duplicar registro. - Testes passam. - Banco não contém
+nomes/caminhos originais em texto puro, conforme política definida.
+
+### M3 --- Cofre criptográfico e gerenciamento de chaves
+
+**Objetivo:** implementar criptografia antes de integrar a importação
+real.
+
+Tarefas: - Implementar geração e proteção de chaves via Keystore. -
+Implementar envelope encryption ou estratégia equivalente documentada. -
+Definir formato versionado. - Implementar criptografia/descriptografia
+de arquivos em fluxo. - Implementar autenticação de integridade. -
+Implementar versionamento e tratamento de erro. - Criar testes
+extensivos.
+
+Critérios de aceite: - Round-trip de arquivos pequenos e grandes. -
+Chaves não aparecem em logs ou arquivos em texto puro. - Alteração de
+ciphertext causa falha de autenticação. - Truncamento e corrupção são
+detectados. - Nonces nunca são reutilizados pela implementação. - Nenhum
+arquivo descriptografado permanente é criado.
+
+### M4 --- PIN, biometria e bloqueio
+
+**Objetivo:** controlar acesso ao cofre.
+
+Tarefas: - Tela de criação e confirmação de PIN. - Armazenar verificador
+de PIN de forma segura, com KDF adequada e salt; nunca armazenar PIN. -
+Integrar AndroidX Biometric e Keystore. - Implementar bloqueio
+automático e ciclo de vida. - Implementar limitação de
+tentativas/atraso. - Aplicar `FLAG_SECURE`. - Testar cenários de
+biometria removida/alterada e indisponível.
+
+Critérios de aceite: - Primeiro acesso exige PIN. - App bloqueia
+conforme política. - Biometria funciona quando habilitada. - PIN
+incorreto não desbloqueia. - Não há segredo em logs. - Tela sensível não
+aparece em screenshots/tarefas recentes em aparelhos de teste.
+
+### M5 --- Armazenamento privado e gerenciador de arquivos criptografados
+
+**Objetivo:** criar a camada de persistência física dos objetos.
+
+Tarefas: - Implementar diretórios privados para objetos, miniaturas e
+temporários. - Gerar nomes físicos aleatórios. - Implementar escrita
+atômica: temporário → validação → nome definitivo. - Implementar leitura
+autenticada. - Implementar limpeza de arquivos órfãos. - Implementar
+política de espaço livre e erros de armazenamento cheio.
+
+Critérios de aceite: - Nenhum objeto salvo em diretório público. - Nomes
+físicos não revelam conteúdo. - Escrita interrompida não produz item
+válido. - Limpeza de temporários funciona. - Leitura detecta corrupção.
+
+### M6 --- Importação de uma mídia (vertical slice)
+
+**Objetivo:** importar um único arquivo de ponta a ponta, inicialmente
+sem exclusão automática.
+
+Tarefas: - Integrar Photo Picker. - Implementar leitura da URI em
+fluxo. - Criptografar e persistir no Vault. - Gerar miniatura
+criptografada. - Verificar integridade. - Persistir metadados mínimos. -
+Exibir resultado. - Ainda não excluir original neste milestone.
+
+Critérios de aceite: - Importar uma imagem e um vídeo de teste. -
+Arquivos criptografados podem ser lidos pelo app. - Nenhum arquivo
+descriptografado fica em armazenamento público. - Falhas deixam o
+original intacto. - Importação de arquivo grande não carrega todo o
+conteúdo na RAM.
+
+### M7 --- Exclusão autorizada do original
+
+**Objetivo:** implementar o comportamento de remoção da mídia de origem.
+
+Tarefas: - Identificar quando a URI representa mídia MediaStore e quando
+vem de SAF/provedor. - Integrar `MediaStore.createDeleteRequest()` para
+itens compatíveis, conforme versão Android. - Tratar
+consentimento/cancelamento. - Tratar arquivos sem suporte à exclusão
+direta. - Verificar resultado e atualizar `ImportOperation`. - Mostrar
+resumo claro de sucesso/falha.
+
+Critérios de aceite: - Original só é solicitado para exclusão após
+validação da cópia. - Cancelamento não causa perda. - Falha de exclusão
+mantém cópia do Vault e informa que o original permanece. - Não alegar
+exclusão de nuvem, lixeiras ou cópias externas. - Testes em versões
+Android-alvo.
+
+### M8 --- Miniaturas e carregamento de imagens
+
+**Objetivo:** apresentar miniaturas com segurança e eficiência.
+
+Tarefas: - Integrar Coil ou alternativa com loader customizado. -
+Descriptografar miniaturas sob demanda. - Configurar cache de memória
+limitado. - Desabilitar cache de disco desprotegido ou implementar cache
+criptografado privado. - Liberar recursos quando itens saem da
+viewport. - Implementar placeholder e recuperação de miniatura
+corrompida.
+
+Critérios de aceite: - Miniaturas aparecem sem arquivos públicos
+descriptografados. - Rolagem não bloqueia a thread principal. - Cache
+limitado. - Falha de miniatura não derruba a galeria.
+
+### M9 --- Galeria unificada e paginação
+
+**Objetivo:** implementar a experiência principal de galeria.
+
+Tarefas: - Integrar Room Paging 3. - Implementar
+`PagingSource`/`RemoteMediator` somente se realmente necessário; para
+banco local, preferir PagingSource. - Criar `LazyVerticalGrid`. -
+Ordenar por data. - Misturar fotos e vídeos. - Carregar próxima página
+próximo ao fim. - Implementar refresh/invalidação após importação,
+movimentação e exclusão.
+
+Critérios de aceite: - Carrega página inicial limitada (ex.: 40). -
+Próxima página é buscada sob demanda. - Não materializa toda a
+biblioteca. - Funciona com conjunto de teste grande. - Chaves estáveis e
+sem itens duplicados durante atualização.
+
+### M10 --- Visualizador de imagens
+
+**Objetivo:** visualizar fotos em tela cheia.
+
+Tarefas: - Tela de imagem. - Zoom/pan. - Navegação anterior/próxima. -
+Leitura/descriptografia sob demanda. - Tratar orientação e formatos
+suportados. - Limpar recursos ao sair.
+
+Critérios de aceite: - Fotos grandes abrem sem travar UI. - Zoom e
+navegação funcionam. - Não há cópia descriptografada permanente. -
+Recursos são liberados ao sair.
+
+### M11 --- Player de vídeos com streaming criptográfico
+
+**Objetivo:** reproduzir vídeos sem descriptografar o arquivo inteiro.
+
+Tarefas: - Implementar formato criptográfico em blocos autenticados ou
+solução madura equivalente com seek. - Implementar `DataSource`
+customizado do Media3. - Mapear leitura e seek entre offsets lógicos e
+físicos. - Validar autenticação dos blocos. - Integrar controles do
+ExoPlayer. - Tratar codec/formato incompatível, interrupção e ciclo de
+vida. - Testar arquivos longos e seeks repetidos.
+
+Critérios de aceite: - Reprodução começa sem carregar o vídeo inteiro. -
+Seek funciona corretamente. - Corrupção de bloco é detectada. - Nenhum
+arquivo completo descriptografado é criado. - Memória permanece limitada
+em testes com vídeos grandes.
+
+### M12 --- Pastas e gerenciamento da biblioteca
+
+**Objetivo:** finalizar organização da mídia.
+
+Tarefas: - UI de pastas. - Criar, renomear e excluir. - Navegar para
+dentro da pasta. - Mover um item e seleção múltipla. - Galeria "Todas as
+mídias". - Definir comportamento de exclusão de pasta sem excluir
+mídias. - Atualizar paginação e contagens.
+
+Critérios de aceite: - Pastas são virtuais. - Mover não copia arquivo
+físico. - Excluir pasta preserva mídias e as move para raiz/sem pasta. -
+Contagens e listagens permanecem consistentes.
+
+### M13 --- Exclusão de itens do Vault e manutenção
+
+**Objetivo:** permitir gerenciar o espaço privado.
+
+Tarefas: - Excluir uma mídia ou seleção múltipla. - Remover miniaturas e
+metadados. - Limpar temporários e órfãos. - Implementar confirmação. -
+Exibir erros de armazenamento.
+
+Critérios de aceite: - Itens excluídos não aparecem mais. - Objetos
+associados são removidos do armazenamento privado. - Limpeza não remove
+arquivos referenciados. - UI reflete alterações imediatamente.
+
+### M14 --- Configurações, hardening e privacidade
+
+**Objetivo:** revisar a postura de segurança do app.
+
+Tarefas: - Configuração de bloqueio automático. - Gerenciamento de
+PIN/biometria. - Verificar backup/transferência desativados. - Verificar
+ausência de INTERNET e SDKs de rede/analytics. - Revisar logs,
+clipboard, notificações, intents e tarefas recentes. - Revisar cache de
+bibliotecas. - Revisar metadados do banco e arquivos temporários. -
+Revisar regras de ProGuard/R8 e configuração de release. - Documentar
+limites de segurança e perda de dados.
+
+Critérios de aceite: - Checklist de privacidade aprovado. - Nenhuma
+mídia ou chave em logs. - Nenhum backup automático. - Sem dependência
+funcional de rede. - Superfícies de exposição revisadas.
+
+### M15 --- Testes integrados, desempenho e release pessoal
+
+**Objetivo:** validar o produto completo no aparelho real.
+
+Tarefas: - Testar importação de lote. - Testar arquivos grandes e vídeos
+longos. - Testar armazenamento cheio. - Testar encerramento forçado
+durante importação. - Testar reinicialização do aparelho. - Testar
+biometria/PIN. - Testar exclusão cancelada e negada. - Testar milhares
+de itens e rolagem. - Testar corrupção de arquivo e banco. - Testar
+upgrade/migração. - Gerar APK de release assinado e guardar a chave de
+assinatura com segurança.
+
+Critérios de aceite: - Fluxos principais passam em aparelho real. -
+Nenhuma perda do original por falha de importação. - Galeria mantém
+desempenho aceitável com biblioteca grande. - Vídeos reproduzem por
+streaming. - APK de release instala e inicia. - Procedimento de
+build/instalação documentado.
+
+------------------------------------------------------------------------
+
+## 11. Estratégia de testes obrigatória
+
+### Criptografia
+
+-   Arquivo vazio.
+-   Arquivo pequeno.
+-   Arquivo grande.
+-   Bytes aleatórios.
+-   Corrupção de ciphertext.
+-   Truncamento.
+-   Reordenação/remoção de blocos.
+-   Nonce inválido/repetido em testes controlados.
+-   Chave ausente/inválida.
+-   Versões antigas do formato.
+
+### Importação
+
+-   URI válida.
+-   URI expirada/sem permissão.
+-   Provedor lento.
+-   Leitura interrompida.
+-   Espaço insuficiente.
+-   Processo morto durante cópia.
+-   Falha ao gerar miniatura.
+-   Falha na validação.
+-   Cancelamento da exclusão original.
+
+### Galeria
+
+-   Zero itens.
+-   Um item.
+-   Mistura de fotos e vídeos.
+-   Milhares de itens.
+-   Miniatura corrompida.
+-   Pasta vazia.
+-   Mover itens durante paginação.
+-   Exclusão durante paginação.
+
+### Player
+
+-   Vídeo curto e longo.
+-   Codec suportado e não suportado.
+-   Seek repetido.
+-   Pausar/retomar.
+-   Sair durante reprodução.
+-   Rotação de tela.
+-   Bloco criptográfico corrompido.
+-   Interrupção de leitura.
+
+### Segurança
+
+-   Screenshot e app switcher.
+-   Backup Android.
+-   Logs.
+-   PIN incorreto.
+-   Biometria cancelada/indisponível.
+-   App em background.
+-   Reinicialização do aparelho.
+-   Ausência de permissão de internet.
+
+------------------------------------------------------------------------
+
+## 12. Regras de trabalho para o LLM
+
+Estas regras devem ser seguidas em todas as sessões:
+
+1.  Ler este documento e o `README.md` antes de alterar o projeto.
+2.  Ler `CLAUDE.md`, se existir, e respeitar suas instruções.
+3.  Trabalhar somente no milestone solicitado; não antecipar
+    funcionalidades de milestones futuros.
+4.  Antes de codificar, resumir o objetivo, arquivos que pretende
+    criar/alterar e riscos técnicos.
+5.  Se uma decisão de segurança ou arquitetura não estiver especificada,
+    não inventar uma solução silenciosamente: apresentar opções e
+    recomendar uma.
+6.  Não implementar criptografia própria. Usar APIs/bibliotecas
+    reconhecidas e documentar a construção criptográfica.
+7.  Nunca apagar o original antes da cópia criptografada ser validada.
+8.  Nunca criar arquivos descriptografados em armazenamento público.
+9.  Nunca adicionar permissão INTERNET, analytics, anúncios, SDK de
+    rastreamento ou backend.
+10. Não adicionar permissões amplas de armazenamento sem justificar e
+    aprovar.
+11. Não colocar operações de I/O, criptografia ou consultas pesadas na
+    thread principal.
+12. Não carregar toda a biblioteca ou vídeos inteiros na memória.
+13. Escrever testes junto com cada funcionalidade.
+14. Executar build, lint e testes relevantes ao final de cada milestone.
+15. Não mascarar testes falhos nem remover testes para fazer o build
+    passar.
+16. Manter migrações Room e compatibilidade do formato criptográfico.
+17. Não alterar decisões já registradas em ADR sem explicar o motivo.
+18. Atualizar `README.md` e este documento quando uma decisão mudar.
+19. Ao concluir um milestone, produzir relatório com: implementado,
+    arquivos alterados, testes executados/resultados, limitações
+    conhecidas e próximo milestone recomendado.
+20. Fazer commit separado por milestone, com mensagem Conventional
+    Commits, sempre na branch main.
+
+### Template de prompt para iniciar uma sessão
+
+> Leia `SPEC.md`, `README.md` e `CLAUDE.md` (se existir). Estamos
+> trabalhando no milestone **M\[número\] --- \[nome\]**. Não implemente
+> milestones posteriores. Primeiro, resuma o escopo, as decisões
+> técnicas necessárias, os arquivos que pretende criar/alterar e os
+> riscos. Aguarde minha aprovação se houver decisão arquitetural ou de
+> segurança em aberto. Depois implemente somente esse milestone,
+> escreva/atualize os testes, execute build, lint e testes relevantes, e
+> finalize com um relatório de implementação e limitações.
+
+------------------------------------------------------------------------
+
+## 13. Definição de pronto (DoD) por milestone
+
+Um milestone só está concluído quando:
+
+-   Todos os critérios de aceite foram verificados.
+-   Código compila.
+-   Testes relevantes passam.
+-   Não há regressões conhecidas sem registro.
+-   Não há segredo ou dado privado em logs.
+-   Documentação foi atualizada.
+-   Alterações estão isoladas em commit.
+-   Limitações e riscos remanescentes estão registrados.
+
+------------------------------------------------------------------------
+
+## 14. Riscos técnicos que exigem atenção especial
+
+1.  **Exclusão da origem:** Photo Picker, MediaStore e SAF têm
+    capacidades e regras diferentes. Nem todo arquivo selecionado poderá
+    ser apagado pelo app.
+2.  **Vídeo criptografado:** reprodução com seek exige formato
+    criptográfico em blocos ou uma solução de streaming adequada;
+    descriptografar o arquivo inteiro para um temporário não atende ao
+    objetivo.
+3.  **Metadados:** criptografar somente os bytes da mídia é insuficiente
+    se nomes, datas, MIME types, dimensões e relações de pastas ficarem
+    expostos.
+4.  **Cache:** bibliotecas de imagem e vídeo podem manter buffers ou
+    caches. A configuração precisa ser auditada e testada.
+5.  **Chaves e PIN:** a política de Keystore/biometria e recuperação
+    deve ser decidida antes de armazenar arquivos reais.
+6.  **Desinstalação:** dados no armazenamento interno privado são
+    removidos com a desinstalação. Sem backup, a perda é definitiva.
+7.  **Flash storage:** excluir um arquivo não garante sobrescrita física
+    das células antigas.
+8.  **Fontes em nuvem:** o seletor pode apresentar itens de provedores
+    remotos; importar um item pode criar uma cópia local no Vault, mas
+    não significa excluir a cópia na nuvem.
+
+------------------------------------------------------------------------
+
+## 15. Ordem recomendada de execução
+
+A ordem M0 → M15 foi escolhida para reduzir risco: primeiro decisões e
+estrutura, depois banco e criptografia, em seguida autenticação e
+armazenamento, então importação e exclusão, e só depois a experiência de
+galeria, vídeo e pastas.
+
+**Não começar pela interface completa da galeria.** O maior risco do
+projeto está no desenho correto de chaves, formato criptográfico,
+importação transacional e streaming de vídeo. Esses fundamentos precisam
+ser validados antes de investir em acabamento visual.
+
+**Primeiro milestone a executar: M0 --- Preparação do projeto e decisões
+técnicas.**

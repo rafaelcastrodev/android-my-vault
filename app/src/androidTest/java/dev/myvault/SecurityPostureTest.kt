@@ -1,0 +1,52 @@
+package dev.myvault
+
+import android.Manifest
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SecurityPostureTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun requestedPermissions(): List<String> {
+        val info =
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
+            )
+        return info.requestedPermissions.orEmpty().toList()
+    }
+
+    @Test
+    fun internetPermissionIsNotRequested() {
+        assertTrue(Manifest.permission.INTERNET !in requestedPermissions())
+        assertEquals(
+            PackageManager.PERMISSION_DENIED,
+            context.checkSelfPermission(Manifest.permission.INTERNET),
+        )
+    }
+
+    @Test
+    fun broadStoragePermissionsAreNotRequested() {
+        val broad =
+            setOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                Manifest.permission.MANAGE_EXTERNAL_STORAGE,
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+            )
+        assertTrue(requestedPermissions().none { it in broad })
+    }
+
+    @Test
+    fun backupIsDisabled() {
+        assertEquals(0, context.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
+    }
+}
