@@ -425,6 +425,15 @@ O modelo final deve ser revisado antes da primeira migração Room.
 Projetar e documentar um formato versionado para arquivos
 criptografados. Não concatenar dados sem framing definido.
 
+> **Implementado no M3 (ADRs 0002 e 0008).** Envelope
+> `"MVLT" | formatVersion | keyId | ciphertext Tink AES-256-GCM-HKDF Streaming`,
+> com segmentos de 64 KiB escolhidos por benchmark no aparelho. Cada
+> segmento é autenticado e vinculado à posição; a associated data vincula
+> versão, tipo e nome físico do objeto; seek por canal seekable. A chave do
+> banco é independente e fica protegida junto com a DEK no slot de PIN. O
+> slot exige o Keystore do aparelho a cada tentativa (`K_pin` HMAC) e usa
+> PBKDF2-HMAC-SHA256 com 600 000 iterações.
+
 O formato deve permitir: - Identificar versão do formato. - Identificar
 algoritmo/parametrização. - Armazenar nonce/IV. - Armazenar dados
 autenticados. - Detectar truncamento e corrupção. - Ler vídeos em fluxo
@@ -618,6 +627,10 @@ Chaves não aparecem em logs ou arquivos em texto puro. - Alteração de
 ciphertext causa falha de autenticação. - Truncamento e corrupção são
 detectados. - Nonces nunca são reutilizados pela implementação. - Nenhum
 arquivo descriptografado permanente é criado.
+
+> **Concluído (ADR 0008).** O slot de PIN completo (criar, abrir, trocar)
+> entrou no M3, sem UI. UI de PIN, tentativas, biometria, `FLAG_SECURE` e
+> abertura do banco em runtime ficam no M4.
 
 ### M4 --- PIN, biometria e bloqueio
 

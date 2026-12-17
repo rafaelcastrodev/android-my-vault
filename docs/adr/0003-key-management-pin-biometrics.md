@@ -1,6 +1,8 @@
 # ADR 0003 — Hierarquia de chaves, PIN e biometria
 
-**Status:** Aceita (2026-12-17) — opção B, PBKDF2, PIN de exatamente 6 dígitos
+**Status:** Aceita (2026-12-17) — opção B, PBKDF2, PIN de exatamente 6 dígitos.
+Construção do slot de PIN alterada no M3 pelo ADR 0008 (D1): `K_pin` passa a
+ser uma chave HMAC do Keystore que participa de cada tentativa.
 
 ## Contexto
 
@@ -19,10 +21,14 @@ Simples. O PIN não participa da criptografia: qualquer código executando como
 o app (exploit/root) decifra sem o PIN.
 
 **B. Envelope com dois slots independentes (recomendada)**
-- `K_pin` (Keystore, AES-256-GCM, sem autenticação de usuário,
+- `K_pin` (Keystore, sem autenticação de usuário,
   `setUnlockedDeviceRequired(true)`).
-- Slot PIN: `wrap_pin = GCM_{K_pin}( GCM_{KDF(PIN, salt)}(DEK) )`. O PIN
-  correto é validado pela tag GCM interna; não há verificador separado.
+- Slot PIN (texto original): `wrap_pin = GCM_{K_pin}( GCM_{KDF(PIN, salt)}(DEK) )`.
+  **Substituído no M3 (ADR 0008, D1):** nesse aninhamento, a camada externa
+  abre sem PIN e a interna pode ser atacada fora do aparelho. Construção
+  adotada: `K = HMAC_{K_pin}(KDF(PIN, salt))`, `slot = GCM_K(payload)` e
+  uma tag HMAC de `K_pin`, independente do PIN, sobre o arquivo. O PIN
+  continua validado só pela tag GCM; não há verificador separado.
 - `K_bio` (Keystore, AES-256-GCM, `setUserAuthenticationParameters(0,
   AUTH_BIOMETRIC_STRONG)`, `setInvalidatedByBiometricEnrollment(true)`,
   `setUnlockedDeviceRequired(true)`), usado via `BiometricPrompt` +
@@ -31,7 +37,9 @@ o app (exploit/root) decifra sem o PIN.
   bio descartado, desbloqueio só por PIN, oferta para reabilitar.
 - Trocar PIN = desembrulhar e reembrulhar a DEK; mídias não são recriptografadas.
 - Ataque de força bruta ao PIN exige executar código no próprio aparelho
-  (`K_pin` não é exportável) e pagar o custo da KDF por tentativa.
+  (`K_pin` não é exportável) e pagar o custo da KDF por tentativa. Isso vale
+  para a construção do ADR 0008, em que cada tentativa usa `K_pin`; não valia
+  para o aninhamento original.
 
 **C. Credencial do aparelho (tela de bloqueio) no lugar do PIN do app**
 `AUTH_DEVICE_CREDENTIAL | AUTH_BIOMETRIC_STRONG`: limitação de tentativas
@@ -46,7 +54,10 @@ RF-01 (PIN próprio do app) e compartilha o segredo com a tela de bloqueio.
 | Argon2id (Bouncy Castle ou lib nativa) | Memory-hard, preferido pela OWASP | Dependência extra; ganho limitado porque o ataque já está preso ao TEE do aparelho |
 
 Parâmetros (algoritmo, iterações, salt de 16 bytes) versionados no cabeçalho
-do slot.
+do slot. Medido no M3 (ADR 0008, D4): no aparelho-alvo o PBKDF2 só existe no
+provedor Bouncy Castle (Java puro), e 600 000 iterações custam cerca de
+2,9 s; o alvo de 300–500 ms fica abaixo do piso OWASP. Valor aprovado:
+600 000.
 
 ## Política
 
@@ -66,6 +77,6 @@ do slot.
 ## Decisão
 
 - Opção B (slots PIN e biometria).
-- KDF: PBKDF2-HMAC-SHA256 da plataforma, iterações calibradas no aparelho.
+- KDF: PBKDF2-HMAC-SHA256 da plataforma, 600 000 iterações (piso; ADR 0008).
 - PIN de exatamente 6 dígitos.
 - Atraso progressivo conforme a política acima; sem apagamento automático.

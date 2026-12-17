@@ -1,6 +1,7 @@
 # ADR 0005 — Reprodução de vídeo criptografado com seek
 
-**Status:** Proposta — segue a opção A do ADR 0002 (aceito); revisar antes do M11
+**Status:** Proposta — segue a opção A do ADR 0002 (aceito); revisar antes do M11.
+O tamanho de segmento foi decidido no M3 (ADR 0008, D3).
 
 ## Contexto
 
@@ -31,13 +32,19 @@ Rejeitada (ADR 0002, opção B).
 
 Overhead fixo de 16 bytes por segmento (≈0,024% com 64 KiB; ≈0,0015% com
 1 MiB). Segmentos maiores: menos overhead e mais throughput; seek lê e
-autentica um segmento inteiro. Candidatos: 64 KiB, 256 KiB, 1 MiB. Escolha por
-benchmark no aparelho-alvo (latência de seek, throughput, memória) no início
-do M11, antes de existirem vídeos reais no Vault; o tamanho fica gravado na
-chave e não muda para arquivos existentes.
+autentica um segmento inteiro. Candidatos: 64 KiB, 256 KiB, 1 MiB.
+
+O prazo mudou: a escolha foi antecipada para o M3 (ADR 0008, D3), antes de
+existir qualquer objeto. Resultado: **64 KiB**. No aparelho, os três
+candidatos passam de 250 MiB/s; 64 KiB teve o menor seek (~0,6 ms) e o menor
+buffer por stream. O tamanho fica gravado na chave. Se o Media3 exigir outro
+no M11, uma chave nova entra por rotação; os arquivos existentes mantêm o
+tamanho deles.
 
 ## Riscos
 
-- API Java de acesso aleatório do Tink a confirmar no spike do M3 (ADR 0002).
+- API Java de acesso aleatório do Tink: confirmada no M3
+  (`newSeekableDecryptingChannel`). A posição e o tamanho só ficam definidos
+  após a primeira leitura; o canal do Vault trata isso (ADR 0008).
 - Buffers internos do ExoPlayer/decoder contêm texto claro em memória;
   aceitável pelos não objetivos da spec (aparelho comprometido).

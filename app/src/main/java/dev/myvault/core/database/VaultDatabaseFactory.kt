@@ -24,7 +24,7 @@ import java.io.File
 object VaultDatabaseFactory {
     const val KEY_SIZE_BYTES = 32
 
-    /** Default location (ADR 0004); not opened by the app until the key exists (M3). */
+    /** Default location (ADR 0004). The key comes from `UnlockedVaultKeys` (ADR 0008); runtime opening is M4. */
     fun defaultDatabaseFile(context: Context): File = File(File(context.noBackupFilesDir, "vault"), "vault.db")
 
     /** Must run before the first SQLCipher call in the process. Idempotent. */

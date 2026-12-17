@@ -1,6 +1,7 @@
 # ADR 0002 — Criptografia e formato dos objetos
 
-**Status:** Aceita (2026-12-17) — opção A
+**Status:** Aceita (2026-12-17) — opção A; implementada no M3 com os
+ajustes do ADR 0008 (AAD pelo nome físico, segmento de 64 KiB)
 
 ## Contexto
 
@@ -37,13 +38,15 @@ Madura, porém sequencial: não permite seek aleatório. Inadequada para vídeo.
 ## Decisão (A)
 
 - Um keyset Tink (DEK) com chave Streaming AEAD AES-256-GCM-HKDF para
-  conteúdo e miniaturas; tamanho de segmento definido por benchmark no M3/M11
-  (ADR 0005).
+  conteúdo e miniaturas. Tamanho de segmento: 64 KiB, definido por benchmark
+  no M3 (ADR 0008, D3).
 - Envelope do arquivo (framing, não criptografia):
   `magic "MVLT" (4) | formatVersion (1) | keyId (4, big-endian) | ciphertext Tink`.
-- Associated data = `"dev.myvault/v<formatVersion>" | objectKind | objectId`,
-  vinculando o ciphertext ao registro: trocar arquivos entre registros falha
-  na autenticação.
+- Associated data = `"dev.myvault/v<formatVersion>" | objectKind | objectName`,
+  com cada campo prefixado pelo comprimento (ADR 0008, D5). O texto original
+  usava `objectId`; o M3 adotou o nome físico (`objectName` ou
+  `thumbnailName`), que é o que fica gravado no arquivo. Mover bytes para
+  outro arquivo ou tipo falha na autenticação.
 - Rotação: novas escritas usam a chave primária do keyset; `keyId` no cabeçalho
   seleciona a chave de leitura; chaves antigas permanecem para leitura até
   re-criptografia explícita. `MediaItem.encryptionVersion = formatVersion`.
@@ -53,13 +56,11 @@ Madura, porém sequencial: não permite seek aleatório. Inadequada para vídeo.
   (ADR 0004).
 - Leitura sempre trata exceção de autenticação como erro (nunca como EOF).
 
-## Pendências de verificação (spike no início do M3)
+## Pendências de verificação (resolvidas no M3, ADR 0008)
 
-- Confirmar na API Java do `tink-android` 1.24.0 o canal de decriptação com
-  acesso aleatório (`newSeekableDecryptingChannel` ou equivalente); a
-  documentação lida não nomeia a API.
-- Confirmar que o AAR não adiciona permissões (a verificação de manifesto
-  falha o build se adicionar).
-- Testes exigidos pela spec 11: vazio, pequeno, grande, aleatório, corrupção,
-  truncamento, reordenação/remoção de segmento, chave ausente/errada, versão
-  antiga do formato.
+- Canal com acesso aleatório: `StreamingAead.newSeekableDecryptingChannel`
+  existe no `tink-android` 1.24.0.
+- Sem permissões: o artefato é um JAR sem manifesto; o manifesto mesclado não
+  mudou.
+- Testes da spec 11: implementados (JVM e aparelho), incluindo o vetor
+  dourado do formato v1.

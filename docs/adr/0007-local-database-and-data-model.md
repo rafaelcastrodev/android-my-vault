@@ -78,8 +78,9 @@ Manifesto mesclado após as dependências: nenhuma permissão nova
   chamador zera o próprio array.
 - Local padrão: `noBackupFilesDir/vault/vault.db` (ADR 0004). No M2 o app não
   abre o banco em runtime nem há chave de produção; testes usam chaves
-  aleatórias descartáveis. Derivação da chave do banco a partir da DEK: proposta
-  no M3. Sem framework de DI.
+  aleatórias descartáveis. Origem da chave do banco: definida no M3 (ADR 0008,
+  D2): chave independente, guardada no payload do slot junto com a DEK.
+  Sem framework de DI.
 
 ### D5 — Política de metadados e modelo
 

@@ -14,7 +14,8 @@ Paging 3, sem materializar a biblioteca (RF-08).
 - Raiz: `Context.noBackupFilesDir/vault/` (armazenamento credential-encrypted
   padrão). A documentação de Auto Backup declara esse diretório sempre
   excluído, mesmo se incluído por regra; reforça o ADR 0001.
-- Subdiretórios: `objects/`, `thumbs/`, `tmp/`, `keys/` (slots do ADR 0003).
+- Subdiretórios: `objects/`, `thumbs/`, `tmp/`, `keys/` (slots do ADR 0003;
+  `keys/pin.slot` implementado no M3, ADR 0008).
 - Nome físico: 128 bits aleatórios em hex, sem extensão.
 - Escrita: `tmp/` → `fsync` → validação autenticada → `Files.move(ATOMIC_MOVE)`
   para o destino (mesmo sistema de arquivos).
@@ -28,8 +29,9 @@ Paging 3, sem materializar a biblioteca (RF-08).
 
 **A. SQLCipher for Android + Room (recomendada)**
 Banco inteiro cifrado (páginas, WAL e journal). `ORDER BY originalDate` e
-Paging funcionam normalmente. Chave do banco derivada da DEK (ADR 0003): o
-banco só abre após o desbloqueio. Custo: biblioteca nativa no APK.
+Paging funcionam normalmente. Chave do banco protegida junto com a DEK
+(ADR 0008, D2: 256 bits aleatórios independentes, no mesmo payload do slot).
+O texto original dizia "derivada da DEK". O banco só abre após o desbloqueio. Custo: biblioteca nativa no APK.
 Verificações do M2 concluídas (ADR 0007): compatível com Room 3.0.3 via
 `SQLCipherDriver`; AAR sem permissões (manifesto mesclado verificado no
 build); licença "BSD-style" com exigência de atribuição.

@@ -1,0 +1,2 @@
+# Test fixtures (golden vectors) must stay byte-exact.
+*.bin binary

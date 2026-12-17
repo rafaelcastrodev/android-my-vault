@@ -89,6 +89,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.androidx.room3.runtime)
     implementation(libs.sqlcipher.android)
+    implementation(libs.tink.android)
     ksp(libs.androidx.room3.compiler)
 
     testImplementation(libs.junit)
