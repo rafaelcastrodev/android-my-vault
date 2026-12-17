@@ -1,5 +1,6 @@
 package dev.myvault.domain.usecase
 
+import dev.myvault.core.storage.ObjectNameGenerator
 import dev.myvault.domain.model.FolderName
 import dev.myvault.domain.model.FolderNameResult
 import dev.myvault.domain.model.MediaKind
@@ -29,7 +30,9 @@ class MediaUseCasesTest {
             width = 100,
             height = 100,
             encryptionVersion = 1,
-            hasThumbnail = true,
+            objectName = ObjectNameGenerator().next(),
+            thumbnailName = ObjectNameGenerator().next(),
+            contentSha256 = null,
         )
 
     private suspend fun folder(name: String) = folders.create((FolderName.parse(name) as FolderNameResult.Valid).name)

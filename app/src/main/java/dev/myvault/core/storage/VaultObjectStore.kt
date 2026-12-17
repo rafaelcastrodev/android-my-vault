@@ -80,6 +80,8 @@ class VaultObjectStore internal constructor(
      * failing source) propagate unchanged after the temporary is deleted.
      *
      * @param plaintextSize expected plaintext size for the space check, or `null` if unknown.
+     * @param progress plaintext bytes encrypted, then validated, reported on the IO thread
+     *   after each chunk (ADR 0011: import progress).
      * @return the plaintext SHA-256 and size, validated by decrypting the stored bytes.
      * @throws StorageException.StorageFull before writing (D2) or on ENOSPC.
      * @throws StorageException.ValidationFailed if the temporary does not decrypt to the same bytes.
@@ -89,6 +91,7 @@ class VaultObjectStore internal constructor(
         reservation: ObjectReservation,
         cipher: VaultObjectCipher,
         plaintextSize: Long?,
+        progress: WriteProgress? = null,
         writer: (OutputStream) -> Unit,
     ): StoredObject =
         withContext(dispatcher) {
@@ -103,8 +106,8 @@ class VaultObjectStore internal constructor(
             if (temporary.exists() || target.exists()) throw StorageException.Io()
             var moved = false
             try {
-                val written = writeTemporary(temporary, cipher, kind, name, job, writer)
-                validate(temporary, cipher, kind, name, written, job)
+                val written = writeTemporary(temporary, cipher, kind, name, job, progress, writer)
+                validate(temporary, cipher, kind, name, written, job, progress)
                 job?.ensureActive()
                 try {
                     Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
@@ -125,7 +128,7 @@ class VaultObjectStore internal constructor(
         cipher: VaultObjectCipher,
         plaintextSize: Long?,
         source: InputStream,
-    ): StoredObject = write(reservation, cipher, plaintextSize) { out -> source.copyTo(out, BUFFER_SIZE) }
+    ): StoredObject = write(reservation, cipher, plaintextSize, null) { out -> source.copyTo(out, BUFFER_SIZE) }
 
     /**
      * Sequential authenticated reading. Integrity errors surface as
@@ -228,6 +231,7 @@ class VaultObjectStore internal constructor(
         kind: ObjectKind,
         name: String,
         job: Job?,
+        progress: WriteProgress?,
         writer: (OutputStream) -> Unit,
     ): ObjectDigest {
         val file =
@@ -239,7 +243,7 @@ class VaultObjectStore internal constructor(
         val guarded = GuardedOutputStream(outputDecorator(file))
         val digest = MessageDigest.getInstance(SHA_256)
         try {
-            val sink = PlaintextSink(cipher.newEncryptingStream(guarded, kind, name), digest, job)
+            val sink = PlaintextSink(cipher.newEncryptingStream(guarded, kind, name), digest, job, progress)
             writer(sink)
             // Writes the final segment; an unclosed object never authenticates.
             sink.close()
@@ -269,11 +273,12 @@ class VaultObjectStore internal constructor(
         name: String,
         written: ObjectDigest,
         job: Job?,
+        progress: WriteProgress?,
     ) {
         val read =
             try {
                 FileInputStream(temporary).use { input ->
-                    cipher.newDecryptingStream(input, kind, name).use { digest(it, job) }
+                    cipher.newDecryptingStream(input, kind, name).use { digest(it, job, progress) }
                 }
             } catch (_: VaultCryptoException) {
                 throw StorageException.ValidationFailed()
@@ -288,6 +293,7 @@ class VaultObjectStore internal constructor(
     private fun digest(
         plaintext: InputStream,
         job: Job?,
+        progress: WriteProgress? = null,
     ): ObjectDigest {
         val digest = MessageDigest.getInstance(SHA_256)
         val buffer = ByteArray(BUFFER_SIZE)
@@ -299,6 +305,7 @@ class VaultObjectStore internal constructor(
                 if (count < 0) break
                 digest.update(buffer, 0, count)
                 size += count
+                progress?.onProgress(WritePhase.VALIDATING, size)
             }
         } finally {
             buffer.fill(0)
@@ -371,6 +378,7 @@ private class PlaintextSink(
     private val encrypting: OutputStream,
     private val digest: MessageDigest,
     private val job: Job?,
+    private val progress: WriteProgress?,
 ) : OutputStream() {
     var size = 0L
         private set
@@ -390,6 +398,7 @@ private class PlaintextSink(
         encrypting.write(b, off, len)
         digest.update(b, off, len)
         size += len
+        progress?.onProgress(WritePhase.ENCRYPTING, size)
     }
 
     override fun flush() = encrypting.flush()
@@ -399,6 +408,23 @@ private class PlaintextSink(
         closed = true
         encrypting.close()
     }
+}
+
+/** Step of [VaultObjectStore.write] that a progress report refers to. */
+enum class WritePhase {
+    /** Plaintext read from the writer, encrypted into the temporary. */
+    ENCRYPTING,
+
+    /** Temporary decrypted back and hashed (D1). */
+    VALIDATING,
+}
+
+/** Progress of a write: plaintext bytes processed so far in [WritePhase]. Must not block. */
+fun interface WriteProgress {
+    fun onProgress(
+        phase: WritePhase,
+        plaintextBytes: Long,
+    )
 }
 
 /**

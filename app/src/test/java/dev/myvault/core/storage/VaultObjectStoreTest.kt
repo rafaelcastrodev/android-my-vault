@@ -96,6 +96,32 @@ class VaultObjectStoreTest {
         }
 
     @Test
+    fun writeReportsEncryptionThenValidationProgress() {
+        val store = store()
+        val plaintext = content(3 * TEST_SEGMENT_SIZE + 7)
+        val reports = mutableListOf<Pair<WritePhase, Long>>()
+        runBlocking {
+            store.reserve(ObjectKind.CONTENT).use { reservation ->
+                store.write(
+                    reservation,
+                    cipher,
+                    plaintext.size.toLong(),
+                    { phase, bytes -> reports += phase to bytes },
+                ) { out ->
+                    plaintext.toList().chunked(1000).forEach { out.write(it.toByteArray()) }
+                }
+            }
+        }
+        val encrypting = reports.filter { it.first == WritePhase.ENCRYPTING }.map { it.second }
+        val validating = reports.filter { it.first == WritePhase.VALIDATING }.map { it.second }
+        assertEquals(reports.indexOfLast { it.first == WritePhase.ENCRYPTING } + 1, encrypting.size)
+        assertEquals(encrypting.sorted(), encrypting)
+        assertEquals(validating.sorted(), validating)
+        assertEquals(plaintext.size.toLong(), encrypting.last())
+        assertEquals(plaintext.size.toLong(), validating.last())
+    }
+
+    @Test
     fun writeStoresUnderObjectsAndReadsBack() {
         val store = store()
         val plaintext = content(5 * TEST_SEGMENT_SIZE + 123)

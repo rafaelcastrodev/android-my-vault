@@ -115,9 +115,12 @@ Unicode (ex.: "ß" ≠ "SS").
 | `durationMs`, `width`, `height` | anuláveis | |
 | `encryptionVersion` | INTEGER | `formatVersion` do ADR 0002 |
 | `status` | TEXT | `READY`/`ERROR` |
+| `contentSha256` | BLOB anulável, índice único | SHA-256 do texto claro (esquema v2, M6, ADR 0011 D6); nulo em linhas do v1 |
 
 Índices: `(sortDate, id)` e `(folderId, sortDate, id)` — o `id` entra como
-desempate do keyset; `objectName` e `thumbnailName` únicos.
+desempate do keyset; `objectName`, `thumbnailName` e `contentSha256` únicos.
+Desde o M6 os nomes físicos vêm das reservas do `VaultObjectStore`
+(`NewMediaItem.objectName`/`thumbnailName`); o repositório não os gera mais.
 
 **`import_operations`**: `id`, `sourceUri` (anulável), `mediaItemId` (FK →
 `media_items.id` `ON DELETE SET NULL`), `status`, `createdAt`, `updatedAt`,
@@ -129,7 +132,7 @@ desempate do keyset; `objectName` e `thumbnailName` únicos.
 - `errorCode` aceita só `[A-Z][A-Z0-9_]{0,47}`: não comporta caminho nem URI.
 - Enums gravados como códigos explícitos (`DatabaseConverters`); renomear uma
   constante Kotlin não altera o valor persistido.
-- Hash SHA-256 do conteúdo: adiado para o M6, via migração.
+- Hash SHA-256 do conteúdo: adicionado no M6 pela migração v1→v2 (ADR 0011, D6).
 
 **Máquina de estados da importação** (`ImportStateMachine`)
 
@@ -196,5 +199,8 @@ M14.
 - O APK de release passa a incluir `libsqlcipher.so` para quatro ABIs
   (~7,8 MB descompactados); restringir ABIs é decisão de build do M14/M15.
 - Mudanças de esquema exigem migração Room testada com `MigrationTestHelper`
-  sob SQLCipher (regra 16 da spec); o esquema v1 é validado por teste.
+  sob SQLCipher (regra 16 da spec); o esquema atual é validado por teste.
+- **Esquema v2 (M6, ADR 0011):** `media_items.contentSha256` com índice único,
+  migração manual `VaultMigrations.MIGRATION_1_2`, testada com o helper e com
+  a abertura de um banco v1 pela fábrica de produção.
 - Exclusão de mídia no M2 remove só o registro; arquivos físicos são M5/M13.

@@ -1,18 +1,18 @@
 package dev.myvault.feature.gallery
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -25,28 +25,54 @@ import dev.myvault.core.designsystem.component.VaultIcons
 import dev.myvault.core.designsystem.component.VaultTopBar
 import dev.myvault.core.designsystem.component.VaultTopBarAction
 import dev.myvault.core.designsystem.theme.VaultTheme
-import kotlinx.coroutines.launch
+import dev.myvault.feature.mediaimport.ImportDialogs
+import dev.myvault.feature.mediaimport.ImportViewModel
+
+object GalleryTags {
+    const val IMPORT = "gallery_import"
+}
 
 @Composable
 fun GalleryRoute(
     onLock: () -> Unit,
     viewModel: GalleryViewModel = viewModel(),
+    importViewModel: ImportViewModel = viewModel(factory = ImportViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    GalleryScreen(uiState = uiState, onLock = onLock, onRetry = viewModel::retry)
+    val importState by importViewModel.uiState.collectAsState()
+    // Photo Picker, one item (ADR 0011): no storage permission; the result is a URI with a temporary grant.
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            importViewModel.onPicked(uri?.toString())
+        }
+    GalleryScreen(
+        uiState = uiState,
+        onLock = onLock,
+        onRetry = viewModel::retry,
+        onImport = {
+            if (importViewModel.onPickRequested()) {
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            }
+        },
+        importEnabled = !importState.isRunning,
+    )
+    ImportDialogs(
+        state = importState,
+        onCancel = importViewModel::cancel,
+        onDismissResult = importViewModel::dismissResult,
+    )
 }
 
-/** "Todas as mídias" (spec 9.2). Import is a placeholder until M6. */
+/** "Todas as mídias" (spec 9.2). The grid arrives in M9; until then the library looks empty after an import. */
 @Composable
 fun GalleryScreen(
     uiState: GalleryUiState,
     onLock: () -> Unit,
     onRetry: () -> Unit,
+    onImport: () -> Unit,
     modifier: Modifier = Modifier,
+    importEnabled: Boolean = true,
 ) {
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val notAvailable = stringResource(R.string.feature_not_available)
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -62,13 +88,15 @@ fun GalleryScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { scope.launch { snackbarHostState.showSnackbar(notAvailable) } },
-                icon = { Icon(painter = painterResource(VaultIcons.Add), contentDescription = null) },
-                text = { Text(text = stringResource(R.string.gallery_import)) },
-            )
+            if (importEnabled) {
+                ExtendedFloatingActionButton(
+                    onClick = onImport,
+                    icon = { Icon(painter = painterResource(VaultIcons.Add), contentDescription = null) },
+                    text = { Text(text = stringResource(R.string.gallery_import)) },
+                    modifier = Modifier.testTag(GalleryTags.IMPORT),
+                )
+            }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         val contentModifier = Modifier.padding(padding)
         when (uiState) {
@@ -99,11 +127,11 @@ fun GalleryScreen(
 @Preview
 @Composable
 private fun GalleryEmptyPreview() {
-    VaultTheme { GalleryScreen(uiState = GalleryUiState.Empty, onLock = {}, onRetry = {}) }
+    VaultTheme { GalleryScreen(uiState = GalleryUiState.Empty, onLock = {}, onRetry = {}, onImport = {}) }
 }
 
 @Preview
 @Composable
 private fun GalleryErrorPreview() {
-    VaultTheme { GalleryScreen(uiState = GalleryUiState.Error, onLock = {}, onRetry = {}) }
+    VaultTheme { GalleryScreen(uiState = GalleryUiState.Error, onLock = {}, onRetry = {}, onImport = {}) }
 }

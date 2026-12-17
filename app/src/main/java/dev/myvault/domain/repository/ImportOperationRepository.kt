@@ -24,6 +24,12 @@ interface ImportOperationRepository {
         errorCode: ImportErrorCode? = null,
     ): ImportOperation
 
+    /** Operations not in a terminal status, after [afterId] in id order ("" starts from the first). */
+    suspend fun listUnfinished(
+        afterId: String,
+        limit: Int,
+    ): List<ImportOperation>
+
     /** Clears source URIs left on terminal operations. Returns the number cleared. */
     suspend fun clearTerminalSourceUris(): Int
 }

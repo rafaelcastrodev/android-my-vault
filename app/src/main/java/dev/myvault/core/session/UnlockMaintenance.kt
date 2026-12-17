@@ -12,8 +12,9 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Runs [task] once per process after an unlock (ADR 0010, D3), in the
- * application scope and on [dispatcher].
+ * Runs [task] once per process after an unlock (ADR 0010, D3), or after
+ * every unlock when [everyUnlock] is set (import reconciliation, ADR 0011
+ * D4), in the application scope and on [dispatcher].
  *
  * Every lock cancels a running pass; the next unlock starts it again until
  * one completes. A pass that fails, or returns `false` (nothing to work on,
@@ -26,10 +27,16 @@ class UnlockMaintenance(
     private val generations: StateFlow<Long>,
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val everyUnlock: Boolean = false,
     private val task: suspend () -> Boolean,
 ) {
+    /** A pass completed; with [everyUnlock] it stays `false` and [completedPasses] counts passes. */
     @Volatile
     var isDone: Boolean = false
+        private set
+
+    @Volatile
+    var completedPasses: Int = 0
         private set
 
     fun start(): Job =
@@ -46,7 +53,10 @@ class UnlockMaintenance(
                             // Database or file-system error; the pass is retried at the next unlock.
                             false
                         }
-                    if (completed) isDone = true
+                    if (completed) {
+                        completedPasses++
+                        if (!everyUnlock) isDone = true
+                    }
                 }
         }
 }

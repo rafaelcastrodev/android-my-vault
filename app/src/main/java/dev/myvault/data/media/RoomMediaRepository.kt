@@ -3,7 +3,7 @@ package dev.myvault.data.media
 import androidx.room3.withWriteTransaction
 import dev.myvault.core.database.VaultDatabase
 import dev.myvault.core.database.entity.MediaItemEntity
-import dev.myvault.core.storage.ObjectNameGenerator
+import dev.myvault.core.storage.VaultStorageLayout
 import dev.myvault.data.common.IdGenerator
 import dev.myvault.data.common.nowMillis
 import dev.myvault.domain.model.MediaCursor
@@ -20,7 +20,6 @@ import java.time.Instant
 
 class RoomMediaRepository(
     private val database: VaultDatabase,
-    private val objectNames: ObjectNameGenerator = ObjectNameGenerator(),
     private val clock: Clock = Clock.systemUTC(),
     private val ids: IdGenerator = IdGenerator.RandomUuid,
 ) : MediaRepository {
@@ -29,6 +28,12 @@ class RoomMediaRepository(
 
     override suspend fun add(item: NewMediaItem): MediaItem {
         require(item.fileSize >= 0) { "fileSize must not be negative" }
+        require(VaultStorageLayout.isValidName(item.objectName)) { "Invalid object name" }
+        require(item.thumbnailName == null || VaultStorageLayout.isValidName(item.thumbnailName)) {
+            "Invalid thumbnail name"
+        }
+        val sha256 = item.contentSha256
+        require(sha256 == null || sha256.size == SHA256_BYTES) { "contentSha256 must have $SHA256_BYTES bytes" }
         val importedAt = clock.nowMillis()
         // Stored precision is milliseconds; truncate so the returned item matches the row.
         val originalDate = item.originalDate?.let { Instant.ofEpochMilli(it.toEpochMilli()) }
@@ -36,8 +41,8 @@ class RoomMediaRepository(
             MediaItemEntity(
                 id = ids.next(),
                 folderId = item.folderId,
-                objectName = objectNames.next(),
-                thumbnailName = if (item.hasThumbnail) objectNames.next() else null,
+                objectName = item.objectName,
+                thumbnailName = item.thumbnailName,
                 mimeType = item.mimeType,
                 mediaKind = item.kind,
                 fileSize = item.fileSize,
@@ -49,6 +54,7 @@ class RoomMediaRepository(
                 height = item.height,
                 encryptionVersion = item.encryptionVersion,
                 status = item.status,
+                contentSha256 = sha256,
             )
         return database.withWriteTransaction {
             if (item.folderId != null && !folderDao.exists(item.folderId)) throw FolderNotFoundException()
@@ -58,6 +64,11 @@ class RoomMediaRepository(
     }
 
     override suspend fun get(id: String): MediaItem? = dao.get(id)?.toDomain()
+
+    override suspend fun findByContentSha256(sha256: ByteArray): MediaItem? {
+        require(sha256.size == SHA256_BYTES) { "sha256 must have $SHA256_BYTES bytes" }
+        return dao.findByContentSha256(sha256)?.toDomain()
+    }
 
     override suspend fun remove(id: String): Boolean = dao.delete(id) > 0
 
@@ -105,6 +116,8 @@ class RoomMediaRepository(
     }
 
     private companion object {
+        const val SHA256_BYTES = 32
+
         /** Stays below SQLite's bound-parameter limit. */
         const val MOVE_CHUNK_SIZE = 500
     }

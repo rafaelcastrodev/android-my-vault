@@ -202,7 +202,8 @@ moto g86 5G (ZF525JVG7R), Android 17, 2026-12-17:
   por PIN. **Invalidação por nova digital: não executada.** O comportamento
   da Motorola nesse caso segue sem confirmação. Ele é coberto apenas pelos
   testes JVM (chave falsa) e pelo teste instrumentado de chave ausente.
-  Ambos devem ser verificados no aparelho antes do M6.
+  Em 2026-12-17 o usuário dispensou a verificação manual dos dois itens; eles
+  deixam de bloquear o M6 e seguem sem confirmação no aparelho.
 
 ## Consequências
 

@@ -4,11 +4,12 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M5 concluído (armazenamento privado de objetos cifrados). O app
-cria o Vault no primeiro acesso, desbloqueia por PIN ou digital, abre o banco
-cifrado em runtime, bloqueia ao ir para segundo plano e limpa temporários e
-órfãos após o primeiro desbloqueio. Ainda não há acesso a mídia (importação no
-M6).
+**Estado:** M6 concluído (importação de uma mídia). O app cria o Vault no
+primeiro acesso, desbloqueia por PIN ou digital, abre o banco cifrado em
+runtime, bloqueia ao ir para segundo plano, limpa temporários e órfãos após o
+primeiro desbloqueio e importa uma foto ou um vídeo pelo Photo Picker para o
+armazenamento cifrado, sem excluir o original (M7). A galeria ainda não lista
+os itens importados (M9).
 
 ## Requisitos
 
@@ -91,8 +92,9 @@ adb logcat -d -s VaultKdfBenchmark:I
 ## Banco de dados
 
 Room 3 + SQLCipher (banco inteiro cifrado, chave bruta de 256 bits recebida
-pela fábrica `VaultDatabaseFactory`). Esquema exportado em `app/schemas/`;
-qualquer mudança exige migração testada. Modelo e decisões: ADR 0007.
+pela fábrica `VaultDatabaseFactory`). Esquema exportado em `app/schemas/`
+(versão atual: 2, com `media_items.contentSha256`); qualquer mudança exige
+migração testada (`VaultMigrations`). Modelo e decisões: ADRs 0007 e 0011.
 
 ## Criptografia e chaves
 
@@ -133,6 +135,27 @@ Detalhes: ADR 0010.
 Os testes instrumentados de armazenamento usam `noBackupFilesDir/test-storage-*`
 (apagado ao fim), exceto o de privacidade, que usa o Vault real do app de
 teste como a `VaultTestRule`.
+
+## Importação (uma mídia)
+
+Detalhes: ADR 0011.
+
+- FAB "Importar" na galeria → Photo Picker (`PickVisualMedia`, imagem ou
+  vídeo, sem permissão de armazenamento).
+- `MediaImporter` (escopo de aplicação): `SELECTED → COPYING → ENCRYPTING →
+  VERIFYING → READY_TO_DELETE_ORIGINAL → ORIGINAL_REMAINS`. Metadados só de
+  colunas não identificadoras (tamanho, MIME, data, duração, dimensões); MIME
+  real pelos bytes iniciais; cifra e validação pelo `VaultObjectStore`;
+  deduplicação por SHA-256; miniatura WebP 512 px gerada da origem em memória
+  e cifrada em `thumbs/` (falha não derruba a importação).
+- Progresso, cancelar e diálogo de resultado com prévia decifrada em memória.
+  Cada bloqueio cancela a importação; operações pendentes são reconciliadas a
+  cada desbloqueio. O original nunca é excluído neste milestone.
+- Os testes JVM rodam com heap de 256 MiB (`app/build.gradle.kts`), para que a
+  importação de 512 MiB prove o streaming. Os instrumentados de importação
+  geram as fontes (JPEG, MP4 com `MediaCodec`) em
+  `noBackupFilesDir/test-import-*` (apagado ao fim) e usam o Vault real do app
+  de teste.
 
 ## Acesso (PIN, biometria e bloqueio)
 

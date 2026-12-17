@@ -12,6 +12,7 @@ import dev.myvault.domain.model.ImportStatus
 import dev.myvault.domain.repository.ImportOperationNotFoundException
 import dev.myvault.domain.repository.ImportOperationRepository
 import dev.myvault.domain.repository.InvalidImportTransitionException
+import dev.myvault.domain.repository.PageLimits
 import java.time.Clock
 
 class RoomImportOperationRepository(
@@ -58,6 +59,14 @@ class RoomImportOperationRepository(
             dao.update(updated)
             updated.toDomain()
         }
+
+    override suspend fun listUnfinished(
+        afterId: String,
+        limit: Int,
+    ): List<ImportOperation> {
+        PageLimits.requireValid(limit)
+        return dao.unfinishedAfter(afterId, limit).map { it.toDomain() }
+    }
 
     override suspend fun clearTerminalSourceUris(): Int = dao.clearTerminalSourceUris()
 }

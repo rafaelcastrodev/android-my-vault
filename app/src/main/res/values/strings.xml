@@ -6,6 +6,7 @@
     <string name="action_lock">Bloquear</string>
     <string name="action_retry">Tentar novamente</string>
     <string name="action_cancel">Cancelar</string>
+    <string name="action_ok">OK</string>
     <string name="feature_not_available">Ainda não disponível nesta versão.</string>
 
     <!-- Status states -->
@@ -66,6 +67,29 @@
     <string name="gallery_import">Importar</string>
     <string name="gallery_empty_title">Nenhuma mídia</string>
     <string name="gallery_empty_message">Fotos e vídeos importados aparecerão aqui.</string>
+
+    <!-- Import (M6: one item; the original is not deleted yet) -->
+    <string name="import_progress_title">Importando</string>
+    <string name="import_phase_copying">Copiando…</string>
+    <string name="import_phase_encrypting">Criptografando…</string>
+    <string name="import_phase_verifying">Verificando…</string>
+    <string name="import_progress_percent">%1$d%%</string>
+    <string name="import_preview_description">Miniatura da mídia importada</string>
+    <string name="import_done_photo_title">Foto importada</string>
+    <string name="import_done_video_title">Vídeo importado</string>
+    <string name="import_done_message">A cópia criptografada foi verificada e está no Vault. O original não foi excluído e continua no aparelho.</string>
+    <string name="import_duplicate_title">Já estava no Vault</string>
+    <string name="import_duplicate_message">Esta mídia já tinha sido importada; nenhuma cópia nova foi criada. O original não foi excluído.</string>
+    <string name="import_cancelled_title">Importação cancelada</string>
+    <string name="import_cancelled_message">Nada foi salvo no Vault. O original não foi alterado.</string>
+    <string name="import_interrupted_title">Importação interrompida</string>
+    <string name="import_interrupted_message">O Vault foi bloqueado durante a importação. Nada foi salvo e o original não foi alterado. Importe de novo.</string>
+    <string name="import_failed_title">Falha na importação</string>
+    <string name="import_failed_source">Não foi possível ler a mídia selecionada. O original não foi alterado.</string>
+    <string name="import_failed_type">Este tipo de arquivo não é uma foto ou vídeo compatível. O original não foi alterado.</string>
+    <string name="import_failed_space">Não há espaço livre suficiente no aparelho. O original não foi alterado.</string>
+    <string name="import_failed_validation">A cópia criptografada não passou na verificação e foi descartada. O original não foi alterado.</string>
+    <string name="import_failed_generic">Não foi possível importar a mídia. O original não foi alterado.</string>
 
     <!-- Folders -->
     <string name="folders_title">Pastas</string>

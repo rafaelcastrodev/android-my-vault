@@ -61,6 +61,12 @@ room3 {
     schemaDirectory("$projectDir/schemas")
 }
 
+// A limited heap makes the streaming tests meaningful: a 512 MiB import must
+// not fit in memory (ADR 0011, MediaImporterTest).
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "256m"
+}
+
 kotlin {
     compilerOptions {
         allWarningsAsErrors.set(true)

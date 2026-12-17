@@ -28,8 +28,11 @@ class UnlockMaintenanceTest {
         unlocked.value = false
     }
 
-    private fun TestScope.maintenance(task: suspend () -> Boolean): UnlockMaintenance =
-        UnlockMaintenance(unlocked, generations, backgroundScope, StandardTestDispatcher(testScheduler)) {
+    private fun TestScope.maintenance(
+        everyUnlock: Boolean = false,
+        task: suspend () -> Boolean,
+    ): UnlockMaintenance =
+        UnlockMaintenance(unlocked, generations, backgroundScope, StandardTestDispatcher(testScheduler), everyUnlock) {
             runs++
             try {
                 task()
@@ -54,6 +57,23 @@ class UnlockMaintenanceTest {
             unlock()
             runCurrent()
             assertEquals(1, runs)
+        }
+
+    @Test
+    fun everyUnlockModeRunsAtEachUnlock() =
+        runTest {
+            val maintenance = maintenance(everyUnlock = true) { true }
+            runCurrent()
+            assertEquals(0, runs)
+            repeat(3) {
+                unlock()
+                runCurrent()
+                lock()
+                runCurrent()
+            }
+            assertEquals(3, runs)
+            assertEquals(3, maintenance.completedPasses)
+            assertFalse(maintenance.isDone)
         }
 
     @Test

@@ -2,6 +2,7 @@ package dev.myvault.core.database
 
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.myvault.core.storage.ObjectNameGenerator
 import dev.myvault.data.folder.RoomFolderRepository
 import dev.myvault.data.media.RoomImportOperationRepository
 import dev.myvault.data.media.RoomMediaRepository
@@ -47,7 +48,9 @@ class VaultDatabaseEncryptionTest {
                 width = 1,
                 height = 1,
                 encryptionVersion = 1,
-                hasThumbnail = true,
+                objectName = ObjectNameGenerator().next(),
+                thumbnailName = ObjectNameGenerator().next(),
+                contentSha256 = null,
             ),
         )
         RoomImportOperationRepository(database).create(markers[2])

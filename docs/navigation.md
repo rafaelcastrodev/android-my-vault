@@ -39,7 +39,7 @@ do atraso. Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
 
 | Rota | Tela | Destino de topo | Observação |
 |---|---|---|---|
-| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias"; ação de bloquear na barra superior |
+| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias"; ação de bloquear na barra superior; FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`) |
 | `VaultRoute.Folders` | `FoldersRoute` / `FoldersScreen` | Pastas | Placeholder (M2/M12) |
 | `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | "Bloquear agora" e toggle de biometria (ativar pede PIN atual + digital, numa tela de PIN dentro da rota); troca de PIN e tempo de bloqueio no M14 |
 
@@ -49,7 +49,11 @@ Política de pilha (`VaultNavigator`):
 - Voltar numa aba retorna à galeria; voltar na galeria fica com o sistema
   (sai do app).
 - Cada evento de bloqueio (botão, `onStop`) redefine para `[Gallery]`.
-- Rotas futuras (visualizador, player, pasta aberta, importação) entram como
+- A importação de uma mídia (M6) não é rota: o Photo Picker é uma activity do
+  sistema e o progresso/resultado são diálogos sobre a galeria
+  (`ImportProgressDialog`, `ImportResultDialog`), com `FLAG_SECURE` próprio
+  (`SecureFlagPolicy.SecureOn`), porque `Dialog` é uma janela separada.
+- Rotas futuras (visualizador, player, pasta aberta) entram como
   novos `VaultRoute` empilhados acima do destino de topo; o destino de topo
   ativo é o último da pilha que seja de topo (`currentTopLevelOf`).
 

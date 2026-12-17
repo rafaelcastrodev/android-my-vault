@@ -8,10 +8,16 @@ import dev.myvault.domain.model.NewMediaItem
 import dev.myvault.domain.model.SortOrder
 
 interface MediaRepository {
-    /** Registers metadata only; physical objects are handled by the storage layer (M5). */
+    /**
+     * Registers metadata only, under the physical names already reserved in
+     * the object store (the objects themselves are handled by the storage layer).
+     */
     suspend fun add(item: NewMediaItem): MediaItem
 
     suspend fun get(id: String): MediaItem?
+
+    /** The item whose plaintext has this SHA-256, if any (deduplication, ADR 0011 D5). */
+    suspend fun findByContentSha256(sha256: ByteArray): MediaItem?
 
     /** Removes the metadata record. Returns false if absent. */
     suspend fun remove(id: String): Boolean

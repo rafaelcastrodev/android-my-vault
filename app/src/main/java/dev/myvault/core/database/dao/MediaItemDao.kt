@@ -27,6 +27,10 @@ interface MediaItemDao {
     @Query("SELECT * FROM media_items WHERE id = :id")
     suspend fun get(id: String): MediaItemEntity?
 
+    /** The item whose plaintext has this SHA-256 (unique index, schema v2). */
+    @Query("SELECT * FROM media_items WHERE contentSha256 = :sha256")
+    suspend fun findByContentSha256(sha256: ByteArray): MediaItemEntity?
+
     @Query("DELETE FROM media_items WHERE id = :id")
     suspend fun delete(id: String): Int
 

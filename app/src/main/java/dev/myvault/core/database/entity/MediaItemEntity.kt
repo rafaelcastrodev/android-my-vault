@@ -10,7 +10,9 @@ import java.time.Instant
 
 /**
  * [sortDate] is stored (= `originalDate ?: importedAt`) so keyset paging can
- * use an index; `id` breaks ties.
+ * use an index; `id` breaks ties. [contentSha256] (schema v2, ADR 0011 D6) is
+ * the plaintext SHA-256 validated by the object store; unique, so the same
+ * content is stored once (D5). Rows from schema v1 have no hash.
  */
 @Entity(
     tableName = "media_items",
@@ -27,6 +29,7 @@ import java.time.Instant
         Index(value = ["thumbnailName"], unique = true),
         Index(value = ["sortDate", "id"]),
         Index(value = ["folderId", "sortDate", "id"]),
+        Index(value = ["contentSha256"], unique = true),
     ],
 )
 data class MediaItemEntity(
@@ -45,4 +48,5 @@ data class MediaItemEntity(
     val height: Int?,
     val encryptionVersion: Int,
     val status: MediaStatus,
+    val contentSha256: ByteArray?,
 )

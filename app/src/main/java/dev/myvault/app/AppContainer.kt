@@ -23,7 +23,11 @@ import dev.myvault.core.storage.SpacePolicy
 import dev.myvault.core.storage.StorageManagerSpaceProbe
 import dev.myvault.core.storage.VaultObjectStore
 import dev.myvault.core.storage.VaultStorageLayout
+import dev.myvault.data.media.AndroidThumbnailGenerator
+import dev.myvault.data.media.ContentMediaSource
+import dev.myvault.data.media.MediaImporter
 import dev.myvault.data.media.ObjectReconciler
+import dev.myvault.data.media.RoomImportCatalog
 import dev.myvault.data.media.RoomObjectReferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -75,7 +79,7 @@ class AppContainer(
     /** Names with a write in progress; shared by the store and maintenance (ADR 0010, D3). */
     private val activeObjectNames = ActiveObjectNames()
 
-    /** Encrypted object files (ADR 0010); the importer (M6) is its first user. */
+    /** Encrypted object files (ADR 0010). */
     val objectStore =
         VaultObjectStore(
             layout = storageLayout,
@@ -83,6 +87,23 @@ class AppContainer(
             errors = ErrnoStorageErrorClassifier,
             activeNames = activeObjectNames,
         )
+
+    /** Single-item import (ADR 0011); cancelled by every lock. */
+    val importer: MediaImporter<VaultDatabaseHandle> =
+        MediaImporter(
+            session = session,
+            catalogOf = { RoomImportCatalog(it.database) },
+            store = objectStore,
+            source = ContentMediaSource(appContext.contentResolver),
+            thumbnails = AndroidThumbnailGenerator(appContext.contentResolver),
+            scope = applicationScope,
+        )
+
+    /** Unfinished import operations are reconciled at every unlock (ADR 0011, D4). */
+    val importReconciliation =
+        UnlockMaintenance(session.isUnlocked, session.generations, applicationScope, everyUnlock = true) {
+            importer.reconcileOperations()
+        }
 
     /** Orphan maintenance, once per process after the first unlock; cancelled by each lock. */
     val storageMaintenance =
@@ -94,6 +115,7 @@ class AppContainer(
 
     init {
         storageMaintenance.start()
+        importReconciliation.start()
     }
 }
 

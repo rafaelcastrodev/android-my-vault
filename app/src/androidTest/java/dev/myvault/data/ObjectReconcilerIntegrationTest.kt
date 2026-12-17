@@ -73,7 +73,9 @@ class ObjectReconcilerIntegrationTest {
                 width = null,
                 height = null,
                 encryptionVersion = 1,
-                hasThumbnail = withThumbnail,
+                objectName = ObjectNameGenerator().next(),
+                thumbnailName = if (withThumbnail) ObjectNameGenerator().next() else null,
+                contentSha256 = null,
             ),
         )
 

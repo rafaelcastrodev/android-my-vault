@@ -48,6 +48,7 @@ object VaultDatabaseFactory {
                     // A rollback journal keeps SQLCipher on a single connection, so the
                     // per-connection `foreign_keys` pragma set by Room always applies.
                     .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+                    .addMigrations(*VaultMigrations.ALL)
                     .build()
             return VaultDatabaseHandle(database, sqlCipherKey)
         } catch (e: RuntimeException) {

@@ -30,9 +30,18 @@ data class MediaItem(
     val sortDate: Instant get() = originalDate ?: importedAt
 }
 
-/** Fields supplied by the caller when registering a media item. */
-data class NewMediaItem(
+/**
+ * Fields supplied by the caller when registering a media item. The physical
+ * names come from the object store's reservations (ADR 0010, ADR 0011): the
+ * objects are written before the row, under these exact names.
+ *
+ * @param contentSha256 plaintext SHA-256 validated by the object store (32 bytes), unique.
+ */
+class NewMediaItem(
     val folderId: String?,
+    val objectName: String,
+    val thumbnailName: String?,
+    contentSha256: ByteArray?,
     val mimeType: String,
     val kind: MediaKind,
     val fileSize: Long,
@@ -41,9 +50,14 @@ data class NewMediaItem(
     val width: Int?,
     val height: Int?,
     val encryptionVersion: Int,
-    val hasThumbnail: Boolean,
     val status: MediaStatus = MediaStatus.READY,
-)
+) {
+    private val hash: ByteArray? = contentSha256?.copyOf()
+
+    val contentSha256: ByteArray? get() = hash?.copyOf()
+
+    override fun toString(): String = "NewMediaItem(kind=$kind, size=$fileSize)"
+}
 
 /** Which media a listing covers. */
 sealed interface MediaScope {

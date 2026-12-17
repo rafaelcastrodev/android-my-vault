@@ -357,7 +357,8 @@ Extrair módulos Gradle separados apenas quando houver benefício claro.
 
 O modelo final deve ser revisado antes da primeira migração Room.
 
-> **Implementado no M2 (esquema v1, ADR 0007).** O banco inteiro é cifrado
+> **Implementado no M2 (esquema v1, ADR 0007); esquema v2 no M6 (ADR
+> 0011).** O banco inteiro é cifrado
 > pelo SQLCipher; por isso os campos abaixo ficam em colunas sem criptografia
 > por campo dentro dele (o "protegido" da versão inicial desta seção é
 > atendido pela cifra do banco). Nenhuma coluna guarda nome, caminho ou URI
@@ -390,7 +391,9 @@ O modelo final deve ser revisado antes da primeira migração Room.
 -   `encryptionVersion`: versão do formato criptográfico.
 -   `status`: READY ou ERROR (o andamento da importação fica em
     ImportOperation).
--   Hash SHA-256 do conteúdo: previsto para o M6, via migração.
+-   `contentSha256`: SHA-256 do texto claro, opcional (nulo em linhas do
+    esquema v1), índice único usado na deduplicação. Adicionado no M6
+    (esquema v2, migração v1→v2, ADR 0011).
 
 ### ImportOperation (`import_operations`)
 
@@ -405,7 +408,12 @@ O modelo final deve ser revisado antes da primeira migração Room.
     ORIGINAL_REMAINS, FAILED. Transições permitidas no ADR 0007.
 -   `createdAt`, `updatedAt`.
 -   `errorCode`: código interno (`[A-Z][A-Z0-9_]*`), sem caminho ou
-    conteúdo sensível.
+    conteúdo sensível. Usados desde o M6: `SOURCE_UNREADABLE`,
+    `UNSUPPORTED_TYPE`, `STORAGE_FULL`, `VALIDATION_FAILED`,
+    `STORAGE_ERROR`, `INTERNAL_ERROR`, `CANCELLED`, `INTERRUPTED`.
+-   Reconciliação a cada desbloqueio (M6): operações antes do registro do
+    item → FAILED/`INTERRUPTED`; READY_TO_DELETE_ORIGINAL →
+    ORIGINAL_REMAINS; ORIGINAL_DELETE_REQUESTED fica para o M7.
 
 ### Regras de dados
 
@@ -699,6 +707,19 @@ Arquivos criptografados podem ser lidos pelo app. - Nenhum arquivo
 descriptografado fica em armazenamento público. - Falhas deixam o
 original intacto. - Importação de arquivo grande não carrega todo o
 conteúdo na RAM.
+
+> **Concluído (ADR 0011).** FAB "Importar" → Photo Picker (uma mídia) →
+> importador com escopo de aplicação: metadados sem nome nem caminho, MIME
+> real pelos bytes iniciais, cifra e validação pelo `VaultObjectStore`,
+> deduplicação por SHA-256, miniatura WebP de 512 px gerada da origem em
+> memória e cifrada, e uma transação com o item e a operação; termina em
+> ORIGINAL_REMAINS. Progresso (copiando, criptografando, verificando),
+> cancelar e diálogo de resultado com prévia. Cada bloqueio cancela a
+> importação; a operação é reconciliada no desbloqueio. Esquema v2
+> (`contentSha256`). O pacote da UI é `feature/mediaimport` (`import` é
+> palavra-chave do Kotlin). A galeria continua vazia até o M9; regenerar
+> miniaturas é do M8. Risco aberto para o M7: `createDeleteRequest`
+> provavelmente não aceita URIs do picker (não verificado).
 
 ### M7 --- Exclusão autorizada do original
 

@@ -10,7 +10,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Validates schema v1 exported in `app/schemas/` against the compiled entities, under SQLCipher. */
+/** Validates the current schema exported in `app/schemas/` against the compiled entities, under SQLCipher. */
 @RunWith(AndroidJUnit4::class)
 class VaultDatabaseSchemaTest {
     private val databases = TestDatabases()
@@ -34,7 +34,7 @@ class VaultDatabaseSchemaTest {
     fun tearDown() = databases.cleanUp()
 
     @Test
-    fun exportedSchemaV1MatchesEntities() =
+    fun exportedSchemaMatchesEntities() =
         runTest {
             helper.createDatabase(VaultDatabase.VERSION).close()
             helper.runMigrationsAndValidate(VaultDatabase.VERSION, emptyList()).close()

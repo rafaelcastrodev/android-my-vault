@@ -57,7 +57,9 @@ class StorageMaintenanceTest {
                         width = null,
                         height = null,
                         encryptionVersion = 1,
-                        hasThumbnail = false,
+                        objectName = ObjectNameGenerator().next(),
+                        thumbnailName = null,
+                        contentSha256 = null,
                     ),
                 )
             }

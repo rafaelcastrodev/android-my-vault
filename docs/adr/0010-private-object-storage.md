@@ -179,6 +179,12 @@ irrecuperável, sem criar banco novo (muda o ADR 0009, D6); (C) só documentar.
 - O M6 deve reservar os nomes no `VaultObjectStore` e passá-los ao registro:
   hoje `RoomMediaRepository.add` ainda gera os próprios nomes (M2). Também
   persiste o SHA-256 (migração) e decide o que acontece com uma escrita em
-  andamento quando o app bloqueia.
+  andamento quando o app bloqueia. **Feito no M6 (ADR 0011):** o importador
+  reserva conteúdo e miniatura, o repositório grava esses nomes e o SHA-256
+  (esquema v2), e o bloqueio cancela a escrita (temporário apagado, objetos
+  já renomeados e sem linha apagados pelo importador).
+- `write` ganhou no M6 um `WriteProgress` opcional (bytes de texto claro
+  cifrados e depois validados), usado no progresso da importação; o formato e
+  a validação não mudaram.
 - Banco recriado vazio: tratado pela D4 enquanto a tabela estiver vazia.
 - Exclusão de mídia pela UI e exibição de erros de armazenamento: M13.

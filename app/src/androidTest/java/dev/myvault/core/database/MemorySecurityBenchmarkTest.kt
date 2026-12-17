@@ -6,6 +6,7 @@ import androidx.room3.RoomDatabase
 import androidx.room3.withWriteTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.myvault.core.storage.ObjectNameGenerator
 import dev.myvault.data.media.RoomMediaRepository
 import dev.myvault.domain.model.MediaKind
 import dev.myvault.domain.model.MediaScope
@@ -72,7 +73,9 @@ class MemorySecurityBenchmarkTest {
             width = 4000,
             height = 3000,
             encryptionVersion = 1,
-            hasThumbnail = true,
+            objectName = ObjectNameGenerator().next(),
+            thumbnailName = ObjectNameGenerator().next(),
+            contentSha256 = null,
         )
 
     private data class Sample(

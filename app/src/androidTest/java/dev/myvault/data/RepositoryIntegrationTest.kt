@@ -51,7 +51,7 @@ class RepositoryIntegrationTest {
     fun setUp() {
         database = databases.open().database
         folders = RoomFolderRepository(database, clock)
-        media = RoomMediaRepository(database, ObjectNameGenerator(), clock)
+        media = RoomMediaRepository(database, clock)
         imports = RoomImportOperationRepository(database, clock)
     }
 
@@ -87,7 +87,9 @@ class RepositoryIntegrationTest {
         width = 640,
         height = 480,
         encryptionVersion = 1,
-        hasThumbnail = true,
+        objectName = ObjectNameGenerator().next(),
+        thumbnailName = ObjectNameGenerator().next(),
+        contentSha256 = null,
     )
 
     // Folders

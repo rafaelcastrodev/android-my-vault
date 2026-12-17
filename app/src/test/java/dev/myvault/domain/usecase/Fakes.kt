@@ -65,6 +65,7 @@ class FakeMediaRepository(
     private val folders: FakeFolderRepository,
 ) : MediaRepository {
     val items = linkedMapOf<String, MediaItem>()
+    val hashes = linkedMapOf<String, ByteArray>()
     var moveCalls = 0
     private var nextId = 0
 
@@ -74,8 +75,8 @@ class FakeMediaRepository(
             MediaItem(
                 id = id,
                 folderId = item.folderId,
-                objectName = "obj$id",
-                thumbnailName = if (item.hasThumbnail) "th$id" else null,
+                objectName = item.objectName,
+                thumbnailName = item.thumbnailName,
                 mimeType = item.mimeType,
                 kind = item.kind,
                 fileSize = item.fileSize,
@@ -88,10 +89,14 @@ class FakeMediaRepository(
                 status = item.status,
             )
         items[id] = media
+        item.contentSha256?.let { hashes[id] = it }
         return media
     }
 
     override suspend fun get(id: String): MediaItem? = items[id]
+
+    override suspend fun findByContentSha256(sha256: ByteArray): MediaItem? =
+        hashes.entries.firstOrNull { it.value.contentEquals(sha256) }?.let { items[it.key] }
 
     override suspend fun remove(id: String): Boolean = items.remove(id) != null
 
@@ -148,6 +153,15 @@ class FakeImportOperationRepository : ImportOperationRepository {
         operations[id] = updated
         return updated
     }
+
+    override suspend fun listUnfinished(
+        afterId: String,
+        limit: Int,
+    ): List<ImportOperation> =
+        operations.values
+            .filter { !it.status.isTerminal && it.id > afterId }
+            .sortedBy { it.id }
+            .take(limit)
 
     override suspend fun clearTerminalSourceUris(): Int {
         val stale = operations.values.filter { it.status.isTerminal && it.sourceUri != null }

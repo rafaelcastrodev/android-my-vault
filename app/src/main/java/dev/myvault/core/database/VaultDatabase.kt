@@ -28,6 +28,6 @@ abstract class VaultDatabase : RoomDatabase() {
     abstract fun importOperationDao(): ImportOperationDao
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
     }
 }
