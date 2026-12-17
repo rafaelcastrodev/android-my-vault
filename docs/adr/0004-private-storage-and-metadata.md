@@ -29,9 +29,10 @@ Paging 3, sem materializar a biblioteca (RF-08).
 **A. SQLCipher for Android + Room (recomendada)**
 Banco inteiro cifrado (páginas, WAL e journal). `ORDER BY originalDate` e
 Paging funcionam normalmente. Chave do banco derivada da DEK (ADR 0003): o
-banco só abre após o desbloqueio. Custo: biblioteca nativa no APK. A
-compatibilidade com o Room atual, a licença e a ausência de permissões serão
-verificadas no M2.
+banco só abre após o desbloqueio. Custo: biblioteca nativa no APK.
+Verificações do M2 concluídas (ADR 0007): compatível com Room 3.0.3 via
+`SQLCipherDriver`; AAR sem permissões (manifesto mesclado verificado no
+build); licença "BSD-style" com exigência de atribuição.
 
 **B. Criptografia por campo com Tink AEAD nas colunas**
 Sem lib nativa. Porém ordenar/paginar por data cifrada é impossível: exige
@@ -42,7 +43,8 @@ Mais simples; não trata o risco 3 da spec.
 
 ## Decisão
 
-- Opção A; arquivo do banco também em `noBackupFilesDir/vault/`.
+- Opção A; arquivo do banco também em `noBackupFilesDir/vault/`. Implementação,
+  chave bruta e modelo de dados: ADR 0007.
 - `ImportOperation.sourceUri` apagada ao concluir/falhar a operação.
 - Preferências não secretas (tempo de bloqueio automático) em DataStore no
   armazenamento privado; nada sensível nelas.

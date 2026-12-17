@@ -12,3 +12,4 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0004](0004-private-storage-and-metadata.md) | Armazenamento privado e proteção de metadados | Aceita | — |
 | [0005](0005-encrypted-video-streaming.md) | Reprodução de vídeo criptografado com seek | Proposta | M11 |
 | [0006](0006-navigation-and-lock-gate.md) | Navegação e portão de bloqueio | Aceita | — |
+| [0007](0007-local-database-and-data-model.md) | Banco local: Room 3 + SQLCipher e modelo de dados | Aceita | — |

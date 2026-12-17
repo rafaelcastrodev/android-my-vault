@@ -357,42 +357,55 @@ Extrair módulos Gradle separados apenas quando houver benefício claro.
 
 O modelo final deve ser revisado antes da primeira migração Room.
 
-### Folder
+> **Implementado no M2 (esquema v1, ADR 0007).** O banco inteiro é cifrado
+> pelo SQLCipher; por isso os campos abaixo ficam em colunas sem criptografia
+> por campo dentro dele (o "protegido" da versão inicial desta seção é
+> atendido pela cifra do banco). Nenhuma coluna guarda nome, caminho ou URI
+> original da mídia.
 
--   `id`: UUID/string, chave primária.
--   `nameEncrypted` ou nome protegido por camada de criptografia de
-    metadados.
--   `createdAt`: timestamp.
--   `updatedAt`: timestamp.
+### Folder (`folders`)
 
-### MediaItem
+-   `id`: UUID v4, chave primária.
+-   `name`: nome exibido (NFC, sem espaços nas pontas, 1–64 caracteres).
+-   `nameKey`: chave de unicidade case-insensitive (minúsculas Unicode),
+    índice único.
+-   `createdAt`, `updatedAt`: timestamp (epoch ms).
 
--   `id`: UUID/string, chave primária.
--   `folderId`: UUID opcional, chave estrangeira para Folder.
--   `encryptedObjectName`: nome aleatório, sem nome original.
--   `encryptedThumbnailName`: nome aleatório.
--   `mimeType`: considerar se é metadado sensível; proteger se
-    necessário.
+### MediaItem (`media_items`)
+
+-   `id`: UUID v4, chave primária.
+-   `folderId`: opcional, chave estrangeira para Folder com `ON DELETE SET
+    NULL` (excluir a pasta deixa a mídia sem pasta).
+-   `objectName`: nome físico aleatório (128 bits em hex), único.
+-   `thumbnailName`: nome físico aleatório da miniatura, único, opcional.
+-   `mimeType`.
 -   `mediaKind`: IMAGE ou VIDEO.
--   `fileSize`: proteger se for parte do modelo de privacidade.
--   `originalDate`: metadado extraído, protegido.
--   `importedAt`: data de importação, protegida se necessário.
--   `duration`: opcional para vídeo, protegida.
--   `width`, `height`: opcionais, protegidos.
+-   `fileSize`.
+-   `originalDate`: opcional.
+-   `importedAt`: data de importação.
+-   `sortDate`: `originalDate ?: importedAt`, indexado (também com
+    `folderId`) para paginação por keyset.
+-   `durationMs`: opcional, para vídeo.
+-   `width`, `height`: opcionais.
 -   `encryptionVersion`: versão do formato criptográfico.
--   `importStatus`: estado de processamento, sem conteúdo sensível.
+-   `status`: READY ou ERROR (o andamento da importação fica em
+    ImportOperation).
+-   Hash SHA-256 do conteúdo: previsto para o M6, via migração.
 
-### ImportOperation
+### ImportOperation (`import_operations`)
 
--   `id`: UUID.
--   `sourceUri`: temporário e mantido apenas enquanto necessário; não
-    persistir além do necessário.
--   `mediaItemId`: opcional.
+-   `id`: UUID v4.
+-   `sourceUri`: temporário; anulado na mesma transação em que a operação
+    chega a estado terminal (COMPLETED, ORIGINAL_REMAINS, FAILED), com
+    varredura de limpeza para linhas terminais remanescentes.
+-   `mediaItemId`: opcional, chave estrangeira para MediaItem com `ON
+    DELETE SET NULL`.
 -   `status`: SELECTED, COPYING, ENCRYPTING, VERIFYING,
     READY_TO_DELETE_ORIGINAL, ORIGINAL_DELETE_REQUESTED, COMPLETED,
-    ORIGINAL_REMAINS, FAILED.
+    ORIGINAL_REMAINS, FAILED. Transições permitidas no ADR 0007.
 -   `createdAt`, `updatedAt`.
--   `errorCode`: código interno sem caminho ou conteúdo sensível.
+-   `errorCode`: código interno (`[A-Z][A-Z0-9_]*`), sem caminho ou
+    conteúdo sensível.
 
 ### Regras de dados
 
