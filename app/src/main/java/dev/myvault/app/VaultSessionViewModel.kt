@@ -1,33 +1,38 @@
 package dev.myvault.app
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.myvault.app.navigation.VaultNavigator
-import kotlinx.coroutines.flow.MutableStateFlow
+import dev.myvault.core.session.GateState
+import dev.myvault.core.session.SessionGateway
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-
-enum class LockState { LOCKED, UNLOCKED }
+import kotlinx.coroutines.launch
 
 /**
- * Activity-scoped session: lock state plus the back stack of the unlocked area. Survives
- * configuration changes; process death always restarts [LockState.LOCKED].
- *
- * M1 has no authentication: [unlock] is called by the placeholder lock screen. Milestone M4
- * replaces that with PIN/biometric verification and adds automatic locking.
+ * Activity-scoped view of the application-scoped session (ADR 0009, D3): it
+ * only observes the gate and owns the back stack of the unlocked area. Keys
+ * and database live in `VaultSession`; process death always restarts locked.
  */
-class VaultSessionViewModel : ViewModel() {
+class VaultSessionViewModel(
+    private val gateway: SessionGateway,
+) : ViewModel() {
     val navigator = VaultNavigator()
 
-    private val mutableLockState = MutableStateFlow(LockState.LOCKED)
-    val lockState: StateFlow<LockState> = mutableLockState.asStateFlow()
+    val gateState: StateFlow<GateState> = gateway.gateState
 
-    fun unlock() {
-        navigator.reset()
-        mutableLockState.value = LockState.UNLOCKED
+    init {
+        // Every lock discards the back stack: the next unlock opens at the gallery.
+        viewModelScope.launch { gateway.lockEvents.collect { navigator.reset() } }
     }
 
-    fun lock() {
-        mutableLockState.value = LockState.LOCKED
-        navigator.reset()
+    fun lock() = gateway.lock()
+
+    companion object {
+        val Factory =
+            viewModelFactory {
+                initializer { VaultSessionViewModel(vaultContainer().vaultAccess) }
+            }
     }
 }

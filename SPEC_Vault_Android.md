@@ -648,6 +648,17 @@ conforme política. - Biometria funciona quando habilitada. - PIN
 incorreto não desbloqueia. - Não há segredo em logs. - Tela sensível não
 aparece em screenshots/tarefas recentes em aparelhos de teste.
 
+> **Concluído (ADR 0009).** Primeiro acesso com aviso de que não há
+> recuperação, PIN e confirmação, criação com progresso e oferta de
+> digital. Tela de bloqueio com PIN e digital (`K_bio` com
+> `BIOMETRIC_STRONG` por uso, invalidado por novo cadastro). Atraso a partir
+> do 5º erro (30 s dobrando até 1 h), com o contador gravado antes da
+> PBKDF2. Bloqueio imediato em `onStop`, `FLAG_SECURE` e sem miniatura em
+> recentes. Sessão com escopo de aplicação abre o banco após o desbloqueio.
+> Estados irrecuperáveis levam a uma tela bloqueante. A troca de PIN e a
+> configuração do bloqueio automático (RF-02, RF-11) ficam no M14; a
+> política do M4 é fixa.
+
 ### M5 --- Armazenamento privado e gerenciador de arquivos criptografados
 
 **Objetivo:** criar a camada de persistência física dos objetos.

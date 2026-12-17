@@ -1,33 +1,54 @@
-# Navegação e design system (M1)
+# Navegação e design system (M1, portão atualizado no M4)
 
 ## Estrutura
 
 ```
-MainActivity
-└── VaultApp (app/VaultApp.kt) — portão de bloqueio (ADR 0006)
-    ├── LOCKED   → LockRoute (feature/lock)
-    └── UNLOCKED → VaultNavHost (app/navigation)
-                   NavigationSuiteScaffold + NavDisplay (Navigation 3)
+VaultApplication ── AppContainer ── VaultAccess / VaultSession (escopo de aplicação, ADR 0009)
+MainActivity (FLAG_SECURE; onStop bloqueia, exceto em mudança de configuração)
+└── VaultApp (app/VaultApp.kt) — portão (ADR 0006, ADR 0009)
+    ├── CHECKING       → vazio (detectando slot e banco)
+    ├── FIRST_ACCESS   → SetupRoute (feature/setup)
+    ├── LOCKED         → LockRoute (feature/lock)
+    ├── UNLOCKED       → VaultNavHost (app/navigation)
+    │                    NavigationSuiteScaffold + NavDisplay (Navigation 3)
+    └── UNRECOVERABLE  → UnrecoverableScreen (feature/lock)
 ```
 
-Estado: `VaultSessionViewModel` (escopo da activity) com `LockState` e
+Estado: `VaultAccess.gateState` (escopo de aplicação), observado por
+`VaultSessionViewModel` (escopo da activity), que também guarda o
 `VaultNavigator` (pilha em `StateFlow<List<VaultRoute>>`).
+
+## Portão (fora do grafo)
+
+| Estado | Tela | Quando |
+|---|---|---|
+| `FIRST_ACCESS` | `SetupRoute` / `SetupScreen` | Sem slot de PIN e sem banco; também durante a oferta de biometria logo após a criação |
+| `LOCKED` | `LockRoute` / `LockScreen` | Slot válido e sessão fechada |
+| `UNLOCKED` | `VaultNavHost` | Sessão aberta (chaves + banco) |
+| `UNRECOVERABLE` | `UnrecoverableScreen` | Slot corrompido, versão não suportada, `K_pin` ausente ou banco sem slot |
+
+Primeiro acesso (`SetupStep`): `WARNING` (sem recuperação) → `CREATE_PIN` →
+`CONFIRM_PIN` → `CREATING` (~3 s) → `OFFER_BIOMETRICS`/`ENROLLING` (só com
+biometria forte disponível). "Voltar" recua um passo nos passos de PIN.
+
+Tela de bloqueio: PIN, botão de digital quando o slot biométrico existe,
+prompt automático a cada bloqueio, mensagens genéricas e contagem regressiva
+do atraso. Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
 
 ## Rotas
 
 | Rota | Tela | Destino de topo | Observação |
 |---|---|---|---|
-| (portão) | `LockRoute` / `LockScreen` | — | Não é rota; composta só quando bloqueado |
 | `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias"; ação de bloquear na barra superior |
 | `VaultRoute.Folders` | `FoldersRoute` / `FoldersScreen` | Pastas | Placeholder (M2/M12) |
-| `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | Só "Bloquear agora" funciona (M4/M14) |
+| `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | "Bloquear agora" e toggle de biometria (ativar pede PIN atual + digital, numa tela de PIN dentro da rota); troca de PIN e tempo de bloqueio no M14 |
 
 Política de pilha (`VaultNavigator`):
 - A galeria é sempre a raiz. Selecionar outra aba resulta em `[Gallery, aba]`;
   selecionar a galeria resulta em `[Gallery]`.
 - Voltar numa aba retorna à galeria; voltar na galeria fica com o sistema
   (sai do app).
-- Bloquear/desbloquear redefine para `[Gallery]`.
+- Cada evento de bloqueio (botão, `onStop`) redefine para `[Gallery]`.
 - Rotas futuras (visualizador, player, pasta aberta, importação) entram como
   novos `VaultRoute` empilhados acima do destino de topo; o destino de topo
   ativo é o último da pilha que seja de topo (`currentTopLevelOf`).
@@ -38,8 +59,9 @@ Política de pilha (`VaultNavigator`):
   (`currentWindowAdaptiveInfoV2`): barra inferior em largura compacta e em
   altura compacta (celular em paisagem), rail em janelas médias/expandidas com
   altura suficiente (tablet, desdobrável).
-- `LockScreen`: coluna em retrato; cabeçalho e teclado lado a lado quando a
-  altura é compacta, com teclas de 56 dp.
+- `PinEntryLayout` (bloqueio, primeiro acesso, PIN em Configurações): coluna
+  em retrato; cabeçalho e teclado lado a lado quando a altura é compacta, com
+  teclas de 56 dp.
 - Conteúdo de coluna única (estados, lista de configurações) limitado a
   `VaultSpacing.contentMaxWidth` (480 dp).
 
@@ -57,8 +79,10 @@ Política de pilha (`VaultNavigator`):
 | `ErrorState` | `component/StatusStates.kt` | Erro genérico recuperável (sem detalhes internos) + "Tentar novamente"; live region |
 | `PinDots` | `component/PinInput.kt` | Indica quantos dígitos foram digitados, nunca quais |
 | `PinPad` | `component/PinInput.kt` | Teclado numérico sem estado (0–9 e apagar), teclas ≥ 56 dp |
+| `PinEntryLayout`, `PinEntryStatusText` | `component/PinEntryLayout.kt` | Tela de PIN completa: ícone, título, pontos, linha de status, teclado e ações |
 
-Test tags públicas: `StatusStateTags`, `PinInputTags`, `LockScreenTags`,
-`SettingsTags`, `VaultNavTags`.
+Test tags públicas: `StatusStateTags`, `PinInputTags`, `PinEntryTags`,
+`LockScreenTags`, `SetupTags`, `UnrecoverableTags`, `SettingsTags`,
+`VaultNavTags`, `VaultAppTags`.
 
 Strings de UI: `res/values/strings.xml` (pt-BR).

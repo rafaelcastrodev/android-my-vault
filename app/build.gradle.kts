@@ -90,6 +90,8 @@ dependencies {
     implementation(libs.androidx.room3.runtime)
     implementation(libs.sqlcipher.android)
     implementation(libs.tink.android)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.biometric.compose)
     ksp(libs.androidx.room3.compiler)
 
     testImplementation(libs.junit)
@@ -116,6 +118,10 @@ abstract class VerifyManifestPrivacyTask : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val mergedManifest: RegularFileProperty
+
+    /** Every requested permission must be in this set (ADR 0009: only USE_BIOMETRIC was added in M4). */
+    @get:Input
+    abstract val allowedPermissions: SetProperty<String>
 
     @get:OutputFile
     abstract val report: RegularFileProperty
@@ -147,6 +153,9 @@ abstract class VerifyManifestPrivacyTask : DefaultTask() {
                 }
             }
         requested.filter { it in forbiddenPermissions }.forEach { problems += "forbidden permission: $it" }
+        requested
+            .filter { it !in forbiddenPermissions && it !in allowedPermissions.get() }
+            .forEach { problems += "permission not in the allowlist: $it" }
 
         val application = document.getElementsByTagName("application").item(0) as org.w3c.dom.Element
         if (application.getAttributeNS(androidNs, "allowBackup") != "false") {
@@ -181,6 +190,13 @@ androidComponents {
                 description =
                     "Checks the merged ${variant.name} manifest for forbidden permissions and backup settings."
                 mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+                allowedPermissions.set(
+                    setOf(
+                        "android.permission.USE_BIOMETRIC",
+                        // Signature permission that androidx.core declares for non-exported receivers.
+                        "${variant.applicationId.get()}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+                    ),
+                )
                 report.set(layout.buildDirectory.file("reports/manifest-privacy/${variant.name}.txt"))
             }
         tasks.named("check") { dependsOn(verifyTask) }

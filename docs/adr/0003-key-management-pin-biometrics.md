@@ -2,7 +2,9 @@
 
 **Status:** Aceita (2026-12-17) — opção B, PBKDF2, PIN de exatamente 6 dígitos.
 Construção do slot de PIN alterada no M3 pelo ADR 0008 (D1): `K_pin` passa a
-ser uma chave HMAC do Keystore que participa de cada tentativa.
+ser uma chave HMAC do Keystore que participa de cada tentativa. Slot
+biométrico, limitação de tentativas e invalidação detalhados no M4 pelo
+ADR 0009 (D4, D5), sem mudar a opção escolhida.
 
 ## Contexto
 
@@ -33,8 +35,15 @@ o app (exploit/root) decifra sem o PIN.
   AUTH_BIOMETRIC_STRONG)`, `setInvalidatedByBiometricEnrollment(true)`,
   `setUnlockedDeviceRequired(true)`), usado via `BiometricPrompt` +
   `CryptoObject`. Slot bio: `wrap_bio = GCM_{K_bio}(DEK)`.
+  **Concretizado no M4 (ADR 0009, D5):** `bio.slot = "MVKB" | versão | iv |
+  GCM_{K_bio}(payload v1)`, com aad = cabeçalho; o payload é o mesmo do slot
+  de PIN (chave do banco + keyset). Ativação no primeiro acesso só com a
+  digital; em Configurações, PIN atual + digital; desativação sem PIN.
 - Biometria alterada/removida → `KeyPermanentlyInvalidatedException` → slot
   bio descartado, desbloqueio só por PIN, oferta para reabilitar.
+  **M4:** detectada ao abrir a tela de bloqueio, com aviso único; a
+  reativação é feita em Configurações. `changePin` mantém o slot bio;
+  `rotateContentKey` o apaga.
 - Trocar PIN = desembrulhar e reembrulhar a DEK; mídias não são recriptografadas.
 - Ataque de força bruta ao PIN exige executar código no próprio aparelho
   (`K_pin` não é exportável) e pagar o custo da KDF por tentativa. Isso vale
@@ -67,6 +76,10 @@ provedor Bouncy Castle (Java puro), e 600 000 iterações custam cerca de
   força bruta.
 - Atraso progressivo após 5 erros (30 s, dobrando até 1 h), contador persistido
   em armazenamento privado. Documentado que não impede ataque offline com root.
+  **M4 (ADR 0009, D4):** `keys/attempts.state`, incrementado e gravado antes
+  da PBKDF2. Só `InvalidPin` conta. Sucesso por PIN ou biometria zera. O tempo
+  é medido com `elapsedRealtime` + `BOOT_COUNT`; depois de um reinício, o
+  atraso recomeça completo. A biometria segue disponível durante o atraso.
 - Sem apagamento automático após N tentativas (risco de perda acidental; não
   pedido na spec).
 - DEK desembrulhada só em memória enquanto desbloqueado; descartada (melhor

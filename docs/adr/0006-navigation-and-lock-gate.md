@@ -1,6 +1,7 @@
 # ADR 0006 — Navegação e portão de bloqueio
 
-**Status:** Aceita (M1, 2026-12-17)
+**Status:** Aceita (M1, 2026-12-17). Escopo da sessão e estados do portão
+alterados no M4 pelo ADR 0009 (D3, D6); ver "Alterações do M4".
 
 ## Contexto
 
@@ -50,3 +51,20 @@ salvo.
   bloqueio automático e `FLAG_SECURE`.
 - Nenhum dado sensível deve ir para `rememberSaveable`/`SavedStateHandle`: o
   Bundle de estado salvo sai do processo (system_server). Revisar no M14.
+
+## Alterações do M4 (ADR 0009)
+
+- **Motivo:** chaves e banco aberto precisam sobreviver à troca de activity
+  e a operações lentas que terminam depois que a tela some. Também precisam
+  ter um único dono, que o bloqueio em `onStop` (D2) consiga zerar. Um
+  ViewModel com escopo de activity não atende a isso.
+- O estado de bloqueio deixa o `VaultSessionViewModel` e passa a ficar em
+  `VaultSession`/`VaultAccess`, com escopo de aplicação (`AppContainer`, DI
+  manual). O `VaultSessionViewModel` só observa o portão e continua dono do
+  `VaultNavigator`. A pilha volta para `[Gallery]` a cada evento de bloqueio.
+- O portão tem cinco estados (`GateState`): `CHECKING` (vazio),
+  `FIRST_ACCESS` (`SetupRoute`), `LOCKED` (`LockRoute`), `UNLOCKED`
+  (`VaultNavHost`) e `UNRECOVERABLE` (`UnrecoverableScreen`). Só um ramo é
+  composto por vez, como antes.
+- O placeholder do `LockViewModel` foi substituído pela verificação real.
+  `FLAG_SECURE` e o bloqueio automático estão ativos.

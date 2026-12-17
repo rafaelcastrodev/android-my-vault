@@ -14,6 +14,8 @@ object VaultIcons {
 
     @DrawableRes val Error = R.drawable.ic_error
 
+    @DrawableRes val Fingerprint = R.drawable.ic_fingerprint
+
     @DrawableRes val Folder = R.drawable.ic_folder
 
     @DrawableRes val FolderFilled = R.drawable.ic_folder_filled

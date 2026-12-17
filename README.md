@@ -4,10 +4,10 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M3 concluído (cofre criptográfico e gerenciamento de chaves, sem
-UI). Ainda não há acesso a mídia nem autenticação real: a tela de bloqueio
-aceita qualquer sequência de 6 dígitos e o app não abre o banco em runtime;
-a integração com o slot de PIN fica para o M4.
+**Estado:** M4 concluído (PIN, biometria e bloqueio). O app cria o Vault no
+primeiro acesso, desbloqueia por PIN ou digital, abre o banco cifrado em
+runtime e bloqueia ao ir para segundo plano. Ainda não há acesso a mídia
+(importação no M6).
 
 ## Requisitos
 
@@ -80,7 +80,9 @@ adb logcat -d -s VaultKdfBenchmark:I
 ## Garantias verificadas no build
 
 - O manifesto mesclado não pode conter `INTERNET` nem permissões amplas de
-  armazenamento/mídia; o build falha se uma dependência as adicionar.
+  armazenamento/mídia, e só pode pedir permissões de uma lista fechada
+  (`USE_BIOMETRIC` e a permissão de assinatura do androidx.core); o build
+  falha se uma dependência adicionar outra.
 - `allowBackup="false"` e `dataExtractionRules` excluindo backup em nuvem e
   transferência entre aparelhos.
 - Lint e warnings do Kotlin tratados como erro; formatação ktlint obrigatória.
@@ -107,6 +109,29 @@ Detalhes e medições: ADR 0008.
 - O vetor dourado do formato v1 (`app/src/test/resources/crypto/`) usa um
   keyset só de teste; ele garante que versões futuras continuem lendo o v1.
 
+## Acesso (PIN, biometria e bloqueio)
+
+Detalhes: ADR 0009.
+
+- Primeiro acesso: aviso de que não há recuperação → PIN de 6 dígitos →
+  confirmação → criação (~3 s) → oferta de digital.
+- Desbloqueio por PIN (~2,9 s de PBKDF2) ou digital (`K_bio` no Keystore,
+  `BIOMETRIC_STRONG` por uso, slot `keys/bio.slot`). A digital é desativada
+  sozinha quando as biometrias do aparelho mudam.
+- Tentativas em `keys/attempts.state`: atraso de 30 s a partir do 5º erro,
+  dobrando até 1 h.
+- Bloqueio imediato quando a activity sai de cena (`onStop`), exceto em
+  rotação. `FLAG_SECURE` em todas as telas.
+- Sessão com escopo de aplicação (`AppContainer`, DI manual): chaves e banco
+  aberto só existem enquanto desbloqueado.
+- Slot corrompido, `K_pin` ausente ou banco sem slot: tela bloqueante, sem
+  ação de apagar.
+
+Os testes instrumentados que abrem `MainActivity` usam o Vault real do app
+de teste (`noBackupFilesDir/vault` e os aliases de produção do Keystore),
+recriado e apagado a cada teste (`VaultTestRule`). Não rode a suíte num
+aparelho com um Vault que você queira manter na versão debug.
+
 ## Estrutura
 
 Módulo único `app`, pacote `dev.myvault`, subpacotes por responsabilidade
@@ -121,6 +146,8 @@ mais `app/` (raiz da UI, portão de bloqueio e navegação) e
   (Zetetic LLC), licença "BSD-style": exige atribuição e reprodução do aviso de
   licença nos materiais do app (<https://www.zetetic.net/sqlcipher/license/>).
   Exibição dentro do app prevista para o M14.
+- [AndroidX Biometric](https://developer.android.com/jetpack/androidx/releases/biometric)
+  1.4.0 (`biometric`, `biometric-compose`): Apache 2.0.
 - [Tink](https://github.com/tink-crypto/tink-java) (`tink-android`) e suas
   dependências `gson`, `jsr305` e `error_prone_annotations`: Apache 2.0
   (declarado nos POMs). Exibição dos avisos no app prevista para o M14.

@@ -40,3 +40,54 @@ fun ByteArray.containsSequence(needle: ByteArray): Boolean {
 }
 
 fun String.hexToBytes(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+/** JCA stand-in for `K_bio` (JVM tests only): same cipher API, no authentication. */
+class FakeBiometricKeyStore : BiometricKeyStore {
+    private var key: javax.crypto.SecretKey? = null
+    var invalidated = false
+    var failWith: GeneralSecurityException? = null
+    var deletes = 0
+        private set
+    var created = 0
+        private set
+
+    val hasKey: Boolean get() = key != null
+
+    override fun newEncryptCipher(): javax.crypto.Cipher {
+        failWith?.let { throw it }
+        created++
+        invalidated = false
+        val generated = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        key = generated
+        return javax.crypto.Cipher
+            .getInstance(
+                "AES/GCM/NoPadding",
+            ).apply { init(javax.crypto.Cipher.ENCRYPT_MODE, generated) }
+    }
+
+    override fun decryptCipher(iv: ByteArray): javax.crypto.Cipher {
+        failWith?.let { throw it }
+        val current = key
+        if (current == null || invalidated) throw BiometricKeyInvalidatedException()
+        return javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(javax.crypto.Cipher.DECRYPT_MODE, current, javax.crypto.spec.GCMParameterSpec(128, iv))
+        }
+    }
+
+    override fun delete() {
+        deletes++
+        key = null
+    }
+}
+
+/** Controllable [BootClock]. */
+class FakeBootClock(
+    var elapsedMs: Long = 1_000_000,
+    var boot: Int? = 1,
+) : BootClock {
+    override fun elapsedRealtimeMs(): Long = elapsedMs
+
+    override fun bootCount(): Int? = boot
+}
+
+fun Pin.digits(): String = chars().concatToString()

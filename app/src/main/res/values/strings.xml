@@ -5,6 +5,7 @@
     <!-- Common actions -->
     <string name="action_lock">Bloquear</string>
     <string name="action_retry">Tentar novamente</string>
+    <string name="action_cancel">Cancelar</string>
     <string name="feature_not_available">Ainda não disponível nesta versão.</string>
 
     <!-- Status states -->
@@ -22,6 +23,43 @@
     <string name="lock_prompt">Digite seu PIN</string>
     <string name="pin_dots_description">Dígitos digitados: %1$d de %2$d</string>
     <string name="pin_backspace">Apagar dígito</string>
+    <string name="lock_verifying">Verificando…</string>
+    <string name="lock_wrong_pin">PIN incorreto</string>
+    <string name="lock_error_generic">Não foi possível desbloquear. Tente novamente.</string>
+    <string name="lock_lockout">Muitas tentativas. Tente de novo em %1$s</string>
+    <string name="lock_use_biometrics">Desbloquear com a digital</string>
+    <string name="lock_biometric_error">Biometria indisponível agora. Use o PIN.</string>
+    <string name="lock_biometric_removed">A digital foi desativada porque as biometrias do aparelho mudaram. Use o PIN e ative-a de novo em Configurações.</string>
+
+    <!-- Biometric prompt -->
+    <string name="biometric_prompt_unlock_title">Desbloquear o Vault</string>
+    <string name="biometric_prompt_enroll_title">Ativar a digital no Vault</string>
+    <string name="biometric_prompt_use_pin">Usar PIN</string>
+    <string name="biometric_prompt_cancel">Cancelar</string>
+
+    <!-- First access -->
+    <string name="setup_warning_title">Antes de começar</string>
+    <string name="setup_warning_body">O Vault guarda suas fotos e vídeos criptografados só neste aparelho, sem conta, sem nuvem e sem backup.</string>
+    <string name="setup_warning_loss">Não existe recuperação: se você esquecer o PIN, desinstalar o app, limpar os dados dele ou resetar o aparelho, o conteúdo guardado aqui será perdido definitivamente.</string>
+    <string name="setup_warning_accept">Entendi, criar PIN</string>
+    <string name="setup_create_title">Crie um PIN</string>
+    <string name="setup_create_prompt">Escolha 6 dígitos</string>
+    <string name="setup_confirm_title">Confirme o PIN</string>
+    <string name="setup_confirm_prompt">Digite os 6 dígitos novamente</string>
+    <string name="setup_mismatch">Os PINs não coincidem. Comece de novo.</string>
+    <string name="setup_error">Não foi possível criar o Vault. Tente novamente.</string>
+    <string name="setup_back">Voltar</string>
+    <string name="setup_creating_title">Criando o Vault…</string>
+    <string name="setup_creating_message">Protegendo as chaves. Isso leva alguns segundos.</string>
+    <string name="setup_biometric_title">Usar a digital?</string>
+    <string name="setup_biometric_body">Desbloqueie o Vault com a impressão digital. O PIN continua valendo e volta a ser exigido se as digitais do aparelho mudarem.</string>
+    <string name="setup_biometric_enable">Ativar digital</string>
+    <string name="setup_biometric_skip">Agora não</string>
+    <string name="setup_biometric_error">Não foi possível ativar a digital. Tente de novo ou ative depois em Configurações.</string>
+
+    <!-- Unrecoverable state -->
+    <string name="unrecoverable_title">Não foi possível abrir o Vault</string>
+    <string name="unrecoverable_message">Os dados protegidos não podem ser lidos neste aparelho e não há como recuperá-los.</string>
 
     <!-- Gallery -->
     <string name="gallery_title">Todas as mídias</string>
@@ -42,6 +80,13 @@
     <string name="settings_lock_now_summary">Exige o PIN para voltar ao Vault</string>
     <string name="settings_change_pin">Alterar PIN</string>
     <string name="settings_biometrics">Biometria</string>
+    <string name="settings_biometrics_summary_on">Desbloqueio com a digital ativado</string>
+    <string name="settings_biometrics_summary_off">Desbloquear com a impressão digital</string>
+    <string name="settings_biometrics_confirm_title">Confirme seu PIN</string>
+    <string name="settings_biometrics_confirm_prompt">Necessário para ativar a digital</string>
+    <string name="settings_biometrics_enabled">Digital ativada</string>
+    <string name="settings_biometrics_disabled">Digital desativada</string>
+    <string name="settings_biometrics_failed">Não foi possível ativar a digital</string>
     <string name="settings_auto_lock">Bloqueio automático</string>
     <string name="settings_coming_soon">Em breve</string>
 </resources>

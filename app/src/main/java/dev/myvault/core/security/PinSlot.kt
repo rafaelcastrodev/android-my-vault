@@ -167,6 +167,20 @@ internal object PinSlot {
         return decryptBody(file, derived.key)
     }
 
+    /**
+     * Checks header and the PIN-independent tag (ADR 0008, D1) without any
+     * KDF work: tells a usable slot from a corrupted or foreign one before the
+     * user types a PIN.
+     */
+    @WorkerThread
+    fun verify(
+        file: ByteArray,
+        slotKey: SlotKey,
+    ) {
+        parseHeader(file)
+        verifyTag(file, slotKey)
+    }
+
     private fun verifyTag(
         file: ByteArray,
         slotKey: SlotKey,

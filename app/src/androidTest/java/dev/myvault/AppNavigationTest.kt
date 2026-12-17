@@ -19,15 +19,25 @@ import dev.myvault.core.designsystem.component.PinInputTags
 import dev.myvault.core.designsystem.component.StatusStateTags
 import dev.myvault.feature.lock.LockScreenTags
 import dev.myvault.feature.settings.SettingsTags
+import dev.myvault.testing.VaultTestRule
+import dev.myvault.testing.typePin
+import dev.myvault.testing.waitForTag
+import dev.myvault.testing.waitForText
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
+/** Navigation and lock gate with a real vault created before launch (locked: PIN ~3 s per unlock). */
 @RunWith(AndroidJUnit4::class)
 class AppNavigationTest {
+    private val vault = VaultTestRule(VaultTestRule.Initial.LOCKED)
+    private val composeRule = createAndroidComposeRule<MainActivity>()
+
     @get:Rule
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val rules: RuleChain = RuleChain.outerRule(vault).around(composeRule)
 
     @After
     fun restoreOrientation() {
@@ -45,7 +55,9 @@ class AppNavigationTest {
     }
 
     private fun unlock() {
-        typeDigits(PinInputDefaults.PIN_LENGTH)
+        composeRule.waitForTag(LockScreenTags.ROOT)
+        composeRule.typePin(VaultTestRule.PIN)
+        composeRule.waitForText(string(R.string.gallery_title))
         composeRule.onNodeWithText(string(R.string.gallery_title)).assertIsDisplayed()
     }
 
@@ -87,11 +99,13 @@ class AppNavigationTest {
 
     @Test
     fun backspaceRemovesADigitBeforeUnlocking() {
-        typeDigits(PinInputDefaults.PIN_LENGTH - 1)
+        // "8026" ⌫ "1" leaves 4 digits; "13" then completes 802613.
+        composeRule.typePin("8026")
         composeRule.onNodeWithTag(PinInputTags.BACKSPACE).performClick()
-        typeDigits(1)
+        composeRule.typePin("61")
         composeRule.onNodeWithTag(LockScreenTags.ROOT).assertIsDisplayed()
-        typeDigits(1)
+        composeRule.typePin("3")
+        composeRule.waitForText(string(R.string.gallery_title))
         composeRule.onNodeWithText(string(R.string.gallery_title)).assertIsDisplayed()
     }
 
@@ -159,6 +173,8 @@ class AppNavigationTest {
         navItem(TopLevelDestination.FOLDERS).assertIsSelected()
         composeRule.onNodeWithText(string(R.string.folders_empty_title)).assertIsDisplayed()
         TopLevelDestination.entries.forEach { navItem(it).assertIsDisplayed() }
+        // A configuration change is not a background transition (D2): still unlocked.
+        assertTrue(vault.container.session.isUnlocked.value)
     }
 
     @Test

@@ -12,20 +12,54 @@ import java.security.SecureRandom
 /**
  * Creates, opens and re-seals the PIN slot (ADR 0003 option B, ADR 0008):
  * the slot protects the payload holding the content keyset and the
- * independent database key. No UI, attempt limiting or biometric slot here
- * (M4). All work runs on [dispatcher]; nothing is logged.
+ * independent database key. Attempt limiting is the caller's job
+ * ([PinAttemptLimiter]); [biometricSlot], when given, is removed whenever the
+ * payload it holds becomes stale (ADR 0009, D5). All work runs on
+ * [dispatcher]; nothing is logged.
  *
- * @param keyDirectory `noBackupFilesDir/vault/keys/` in production ([forApp]).
+ * @param keyDirectory `noBackupFilesDir/vault/keys/` in production.
  */
 class VaultKeyManager(
     keyDirectory: File,
     private val slotKeyStore: SlotKeyStore,
     private val random: SecureRandom = SecureRandom(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val biometricSlot: BiometricSlotManager? = null,
 ) {
     private val slotFile = File(keyDirectory, PIN_SLOT_FILE_NAME)
 
     suspend fun isInitialized(): Boolean = withContext(dispatcher) { slotFile.isFile }
+
+    /**
+     * Checks, without the PIN, that the slot can still be opened on this
+     * device: header, `K_pin` present and the PIN-independent tag.
+     *
+     * @throws VaultKeyException.NotInitialized, [VaultKeyException.SlotCorrupted],
+     *   [VaultKeyException.UnsupportedSlotVersion], [VaultKeyException.KeyUnavailable]
+     *   or [VaultKeyException.KeystoreFailure] (possibly transient).
+     */
+    suspend fun checkSlot() =
+        withContext(dispatcher) {
+            if (!slotFile.isFile) throw VaultKeyException.NotInitialized()
+            val bytes = readSlotFile(slotFile)
+            PinSlot.parseHeader(bytes)
+            PinSlot.verify(bytes, currentSlotKey())
+        }
+
+    /**
+     * Keys from a payload opened by another slot (biometric, ADR 0009 D5).
+     * Does not wipe [encoded].
+     *
+     * @throws VaultKeyException.SlotCorrupted if [encoded] is not a valid payload.
+     */
+    internal fun keysFromPayload(encoded: ByteArray): UnlockedVaultKeys {
+        val payload = KeyPayload.decode(encoded) ?: throw VaultKeyException.SlotCorrupted()
+        try {
+            return UnlockedVaultKeys(parseKeyset(payload), payload.databaseKey)
+        } finally {
+            payload.wipe()
+        }
+    }
 
     /**
      * First access: generates `K_pin`, the content keyset and the database
@@ -39,6 +73,8 @@ class VaultKeyManager(
         withContext(dispatcher) {
             if (slotFile.exists()) throw VaultKeyException.AlreadyInitialized()
             AtomicFiles.temporaryFor(slotFile).delete()
+            // A biometric slot without a PIN slot belongs to an abandoned vault.
+            biometricSlot?.removeBlocking()
             val slotKey = keystoreCall { slotKeyStore.create() }
             val keyset = ContentKeyset.generate()
             val databaseKey = ByteArray(KeyPayload.DATABASE_KEY_SIZE).also(random::nextBytes)
@@ -83,6 +119,8 @@ class VaultKeyManager(
     /**
      * Adds a new primary content key (old keys stay readable) and re-seals
      * the slot. Requires the PIN because no PIN-derived key is kept in memory.
+     * The biometric slot holds the old keyset and is removed before the new
+     * PIN slot is written (D5); [changePin] keeps it, the payload is unchanged.
      */
     suspend fun rotateContentKey(
         pin: Pin,
@@ -99,6 +137,7 @@ class VaultKeyManager(
                 }
             val payload = KeyPayload(current.databaseKey, rotated.serialize())
             try {
+                biometricSlot?.removeBlocking()
                 writeSlot(payload, pin, currentSlotKey())
                 UnlockedVaultKeys(rotated, payload.databaseKey)
             } finally {
@@ -177,8 +216,5 @@ class VaultKeyManager(
 
         /** `noBackupFilesDir/vault/keys/` (ADR 0004). */
         fun defaultKeyDirectory(context: Context): File = File(File(context.noBackupFilesDir, "vault"), "keys")
-
-        fun forApp(context: Context): VaultKeyManager =
-            VaultKeyManager(defaultKeyDirectory(context), KeystoreSlotKeyStore())
     }
 }

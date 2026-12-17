@@ -34,6 +34,17 @@ class UnlockedVaultKeys internal constructor(
         return databaseKey.copyOf()
     }
 
+    /** Encoded payload v1 (ADR 0008, D2) for sealing another slot; the caller wipes it. */
+    @Synchronized
+    internal fun encodePayload(): ByteArray {
+        val payload = KeyPayload(databaseKey.copyOf(), contentKeyset.serialize())
+        try {
+            return payload.encode()
+        } finally {
+            payload.wipe()
+        }
+    }
+
     @Synchronized
     override fun close() {
         databaseKey.fill(0)

@@ -1,0 +1,67 @@
+package dev.myvault.app
+
+import android.content.Context
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
+import dev.myvault.VaultApplication
+import dev.myvault.core.database.VaultDatabaseFactory
+import dev.myvault.core.database.VaultDatabaseHandle
+import dev.myvault.core.database.VaultDatabaseOpener
+import dev.myvault.core.security.AndroidBiometricAvailability
+import dev.myvault.core.security.AndroidBootClock
+import dev.myvault.core.security.BiometricSlotManager
+import dev.myvault.core.security.KeystoreBiometricKeyStore
+import dev.myvault.core.security.KeystoreSlotKeyStore
+import dev.myvault.core.security.PinAttemptLimiter
+import dev.myvault.core.security.VaultKeyManager
+import dev.myvault.core.session.VaultAccess
+import dev.myvault.core.session.VaultSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.io.File
+
+/**
+ * Application-scoped object graph (ADR 0009, D3), built by hand without a DI
+ * framework. Lives as long as the process; [vaultAccess] and [session] are
+ * the only holders of unlocked keys and of the open database.
+ */
+class AppContainer(
+    context: Context,
+) {
+    private val appContext = context.applicationContext
+
+    /** Outlives screens: unlock bookkeeping and database closing finish even if the UI goes away. */
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val keyDirectory: File = VaultKeyManager.defaultKeyDirectory(appContext)
+
+    private val biometricSlot = BiometricSlotManager(keyDirectory, KeystoreBiometricKeyStore())
+
+    private val keyManager =
+        VaultKeyManager(keyDirectory, KeystoreSlotKeyStore(), biometricSlot = biometricSlot)
+
+    private val attempts =
+        PinAttemptLimiter(File(keyDirectory, PinAttemptLimiter.FILE_NAME), AndroidBootClock(appContext.contentResolver))
+
+    private val databaseOpener =
+        VaultDatabaseOpener(appContext, VaultDatabaseFactory.defaultDatabaseFile(appContext))
+
+    val session: VaultSession<VaultDatabaseHandle> =
+        VaultSession(openDatabase = databaseOpener::open, closeScope = applicationScope)
+
+    val vaultAccess =
+        VaultAccess(
+            keyManager = keyManager,
+            biometricSlot = biometricSlot,
+            attempts = attempts,
+            session = session,
+            databaseExists = databaseOpener::databaseExists,
+            biometricAvailability = AndroidBiometricAvailability(appContext),
+            scope = applicationScope,
+        )
+}
+
+/** The container of the running [VaultApplication], for ViewModel factories. */
+fun CreationExtras.vaultContainer(): AppContainer =
+    (checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]) as VaultApplication).container

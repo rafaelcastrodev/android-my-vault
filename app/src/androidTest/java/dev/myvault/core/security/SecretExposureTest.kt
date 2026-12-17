@@ -9,8 +9,24 @@ import com.google.crypto.tink.streamingaead.AesGcmHkdfStreamingKey
 import com.google.crypto.tink.streamingaead.StreamingAeadConfig2026
 import dev.myvault.core.crypto.ObjectKind
 import dev.myvault.core.crypto.VaultCryptoException
+import dev.myvault.core.database.VaultDatabaseOpener
+import dev.myvault.core.session.CreateResult
+import dev.myvault.core.session.GateState
+import dev.myvault.core.session.PinUnlockResult
+import dev.myvault.core.session.VaultAccess
+import dev.myvault.core.session.VaultSession
 import dev.myvault.core.storage.ObjectNameGenerator
+import dev.myvault.data.folder.RoomFolderRepository
+import dev.myvault.domain.model.FolderName
+import dev.myvault.domain.model.FolderNameResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -37,11 +53,13 @@ class SecretExposureTest {
     private val alias = "dev.myvault.test.${UUID.randomUUID()}"
     private val directory = File(context.noBackupFilesDir, "test-exposure-${UUID.randomUUID()}")
     private val store = KeystoreSlotKeyStore(alias)
+    private val bioStore = KeystoreBiometricKeyStore("$alias.bio")
     private val names = ObjectNameGenerator()
 
     @After
     fun tearDown() {
         store.delete()
+        bioStore.delete()
         directory.deleteRecursively()
     }
 
@@ -170,5 +188,97 @@ class SecretExposureTest {
             assertEquals(setOf(VaultKeyManager.PIN_SLOT_FILE_NAME, name), directory.list()!!.toSet())
             created.close()
             keys.close()
+        }
+
+    /**
+     * M4: the whole access flow (create, open the database, lock, wrong PIN,
+     * attempt state, right PIN, biometric key generation) leaves no PIN,
+     * database key, keyset material or database content in logcat or in any
+     * file of the app.
+     */
+    @Test
+    fun accessFlowLeaksNoSecret() =
+        runBlocking<Unit> {
+            shell("logcat -c")
+            val keyDirectory = File(directory, "keys")
+            val biometricSlot = BiometricSlotManager(keyDirectory, bioStore)
+            val keyManager = VaultKeyManager(keyDirectory, store, biometricSlot = biometricSlot)
+            val attempts =
+                PinAttemptLimiter(
+                    File(keyDirectory, PinAttemptLimiter.FILE_NAME),
+                    AndroidBootClock(context.contentResolver),
+                )
+            val opener = VaultDatabaseOpener(context, File(directory, "vault.db"))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val session = VaultSession(opener::open, scope)
+            val access =
+                VaultAccess(
+                    keyManager,
+                    biometricSlot,
+                    attempts,
+                    session,
+                    opener::databaseExists,
+                    AndroidBiometricAvailability(context),
+                    scope,
+                )
+            access.refresh()
+            withTimeout(5_000) { access.gateState.first { it == GateState.FIRST_ACCESS } }
+            val pins = listOf("730194", "730195")
+
+            assertEquals(CreateResult.Created, access.createVault(Pin.of(pins[0].toCharArray())))
+            val databaseKey = checkNotNull(session.withKeys { it.copyDatabaseKey() })
+            val serializedKeyset = checkNotNull(session.withKeys { it.contentKeyset.serialize() })
+            val marker = "PastaMarcadorM4-${UUID.randomUUID()}"
+            RoomFolderRepository(checkNotNull(session.databaseOrNull()).database)
+                .create((FolderName.parse(marker) as FolderNameResult.Valid).name)
+            access.finishSetup()
+            access.lock()
+
+            assertEquals(PinUnlockResult.WrongPin(0), access.unlockWithPin(Pin.of(pins[1].toCharArray())))
+            assertEquals(PinUnlockResult.Unlocked, access.unlockWithPin(Pin.of(pins[0].toCharArray())))
+            assertEquals(GateState.UNLOCKED, access.gateState.value)
+            // Generates K_bio; the slot cannot be sealed without a fingerprint, so the enrollment is dropped.
+            if (access.isBiometricAvailable()) biometricSlot.beginEnrollment()
+            access.lock()
+            // Let the database close in the background before scanning the files.
+            delay(500)
+            scope.cancel()
+
+            val handle =
+                TinkProtoKeysetFormat.parseKeyset(
+                    serializedKeyset,
+                    InsecureSecretKeyAccess.get(),
+                    StreamingAeadConfig2026.get(),
+                )
+            val keyMaterial =
+                (0 until handle.size()).map {
+                    (
+                        handle
+                            .getAt(
+                                it,
+                            ).key as AesGcmHkdfStreamingKey
+                    ).initialKeyMaterial.toByteArray(InsecureSecretKeyAccess.get())
+                }
+
+            val log = shell("logcat -d -v raw --pid=${Process.myPid()}")
+            val textSecrets =
+                pins + marker + listOf(databaseKey.hex(), Base64.getEncoder().encodeToString(databaseKey)) +
+                    keyMaterial.flatMap { listOf(it.hex(), Base64.getEncoder().encodeToString(it)) }
+            textSecrets.forEach { secret ->
+                assertTrue("secret found in logcat", !log.contains(secret, ignoreCase = true))
+            }
+
+            val binarySecrets =
+                pins.flatMap { listOf(it.toByteArray(Charsets.US_ASCII), it.toByteArray(Charsets.UTF_16LE)) } +
+                    listOf(databaseKey, marker.toByteArray(Charsets.UTF_8)) + keyMaterial
+            val files = allAppFiles()
+            assertTrue(files.any { it.name == "vault.db" })
+            files.forEach { file ->
+                binarySecrets.forEach { secret -> assertTrue("secret found in a file", !file.contains(secret)) }
+            }
+            assertEquals(
+                setOf(VaultKeyManager.PIN_SLOT_FILE_NAME, PinAttemptLimiter.FILE_NAME),
+                keyDirectory.list()!!.toSet(),
+            )
         }
 }

@@ -1,20 +1,15 @@
 package dev.myvault.feature.lock
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,108 +18,137 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.window.core.layout.WindowSizeClass
 import dev.myvault.R
-import dev.myvault.core.designsystem.component.PinDots
-import dev.myvault.core.designsystem.component.PinInputDefaults
-import dev.myvault.core.designsystem.component.PinPad
+import dev.myvault.core.designsystem.component.PinEntryLayout
+import dev.myvault.core.designsystem.component.PinEntryStatusText
+import dev.myvault.core.designsystem.component.PinEntryTags
 import dev.myvault.core.designsystem.component.VaultIcons
 import dev.myvault.core.designsystem.theme.VaultTheme
 
 object LockScreenTags {
     const val ROOT = "lock_screen"
+    const val BIOMETRIC = "lock_biometric"
+    const val PROGRESS = "lock_progress"
 }
 
 @Composable
-fun LockRoute(
-    onUnlocked: () -> Unit,
-    viewModel: LockViewModel = viewModel(),
-) {
+fun LockRoute(viewModel: LockViewModel = viewModel(factory = LockViewModel.Factory)) {
     val uiState by viewModel.uiState.collectAsState()
+    val promptCipher by viewModel.biometricPrompt.collectAsState()
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onResumed()
+        onPauseOrDispose {}
+    }
+    BiometricPromptEffect(
+        cipher = promptCipher,
+        title = stringResource(R.string.biometric_prompt_unlock_title),
+        negativeText = stringResource(R.string.biometric_prompt_use_pin),
+        onShown = viewModel::onBiometricPromptShown,
+        onSucceeded = viewModel::onBiometricSucceeded,
+        onDismissed = viewModel::onBiometricDismissed,
+    )
     LockScreen(
         uiState = uiState,
-        // The digit value is intentionally dropped: M1 does not verify the PIN.
-        onDigit = { if (viewModel.onDigitEntered()) onUnlocked() },
+        onDigit = viewModel::onDigit,
         onBackspace = viewModel::onBackspace,
+        onBiometric = viewModel::onBiometricRequested,
     )
 }
 
-/** Lock screen. Shows no vault content; side-by-side layout when the window height is compact. */
+/** Lock screen: PIN, optional biometric button, generic messages; shows no vault content. */
 @Composable
 fun LockScreen(
     uiState: LockUiState,
     onDigit: (Int) -> Unit,
     onBackspace: () -> Unit,
+    onBiometric: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val sizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
-    val compactHeight = !sizeClass.isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
-    val spacing = VaultTheme.spacing
-    Box(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(spacing.medium)
-                .testTag(LockScreenTags.ROOT),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (compactHeight) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(spacing.extraLarge),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LockHeader(uiState = uiState)
-                PinPad(
-                    onDigit = onDigit,
-                    onBackspace = onBackspace,
-                    keySize = PinInputDefaults.CompactKeySize,
-                )
-            }
-        } else {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(spacing.extraLarge),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                LockHeader(uiState = uiState)
-                PinPad(onDigit = onDigit, onBackspace = onBackspace)
-            }
-        }
-    }
+    PinEntryLayout(
+        icon = VaultIcons.Lock,
+        title = stringResource(R.string.lock_title),
+        prompt = stringResource(R.string.lock_prompt),
+        filledDigits = uiState.filledDigits,
+        pinLength = uiState.pinLength,
+        enabled = uiState.keypadEnabled,
+        onDigit = onDigit,
+        onBackspace = onBackspace,
+        modifier = modifier.testTag(LockScreenTags.ROOT),
+        status = { LockStatus(uiState) },
+        actions =
+            if (uiState.biometricEnabled) {
+                {
+                    FilledTonalIconButton(
+                        onClick = onBiometric,
+                        enabled = !uiState.verifying,
+                        modifier = Modifier.size(56.dp).testTag(LockScreenTags.BIOMETRIC),
+                    ) {
+                        Icon(
+                            painter = painterResource(VaultIcons.Fingerprint),
+                            contentDescription = stringResource(R.string.lock_use_biometrics),
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+    )
 }
 
 @Composable
-private fun LockHeader(uiState: LockUiState) {
-    val spacing = VaultTheme.spacing
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(spacing.medium),
-    ) {
-        Icon(
-            painter = painterResource(VaultIcons.Lock),
-            contentDescription = null,
-            modifier = Modifier.size(40.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-            text = stringResource(R.string.lock_title),
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            text = stringResource(R.string.lock_prompt),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        PinDots(filled = uiState.filledDigits, length = uiState.pinLength)
+private fun LockStatus(uiState: LockUiState) {
+    val modifier = Modifier.testTag(PinEntryTags.STATUS)
+    when {
+        uiState.verifying -> {
+            Row(
+                modifier = modifier,
+                horizontalArrangement = Arrangement.spacedBy(VaultTheme.spacing.small),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp).testTag(LockScreenTags.PROGRESS),
+                    strokeWidth = 2.dp,
+                )
+                PinEntryStatusText(text = stringResource(R.string.lock_verifying), isError = false)
+            }
+        }
+
+        uiState.lockoutSeconds > 0 -> {
+            Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                if (uiState.message == LockMessage.WRONG_PIN) {
+                    PinEntryStatusText(text = stringResource(R.string.lock_wrong_pin), isError = true)
+                }
+                PinEntryStatusText(
+                    text = stringResource(R.string.lock_lockout, formatLockout(uiState.lockoutSeconds)),
+                    isError = true,
+                )
+            }
+        }
+
+        uiState.message != null -> {
+            val text =
+                when (uiState.message) {
+                    LockMessage.WRONG_PIN -> R.string.lock_wrong_pin
+                    LockMessage.GENERIC_ERROR -> R.string.lock_error_generic
+                    LockMessage.BIOMETRIC_ERROR -> R.string.lock_biometric_error
+                }
+            PinEntryStatusText(text = stringResource(text), isError = true, modifier = modifier)
+        }
+
+        uiState.biometricRemoved -> {
+            Text(
+                text = stringResource(R.string.lock_biometric_removed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = modifier,
+            )
+        }
     }
 }
 
@@ -134,7 +158,12 @@ private fun LockHeader(uiState: LockUiState) {
 private fun LockScreenPreview() {
     VaultTheme {
         Surface {
-            LockScreen(uiState = LockUiState(filledDigits = 3), onDigit = {}, onBackspace = {})
+            LockScreen(
+                uiState = LockUiState(filledDigits = 3, biometricEnabled = true, message = LockMessage.WRONG_PIN),
+                onDigit = {},
+                onBackspace = {},
+                onBiometric = {},
+            )
         }
     }
 }
