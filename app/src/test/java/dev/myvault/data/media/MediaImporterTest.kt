@@ -208,7 +208,7 @@ class MediaImporterTest {
         val result = import("content://picker/1")
 
         val item = items().single()
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, item.thumbnailName, NOT_DELETABLE), result)
+        assertEquals(ImportResult.Imported(item.id, MediaKind.IMAGE, item.thumbnailName, NOT_DELETABLE), result)
         assertEquals("image/jpeg", item.mimeType)
         assertEquals(MediaKind.IMAGE, item.kind)
         assertEquals(bytes.size.toLong(), item.fileSize)
@@ -219,7 +219,6 @@ class MediaImporterTest {
         assertArrayEquals(sha256(bytes), data.media.hashes.getValue(item.id))
         assertArrayEquals(bytes, decrypt(ObjectKind.CONTENT, item.objectName))
         assertArrayEquals(THUMBNAIL, decrypt(ObjectKind.THUMBNAIL, checkNotNull(item.thumbnailName)))
-        assertArrayEquals(THUMBNAIL, runBlocking { importer.readThumbnail(item.thumbnailName) })
 
         val op = onlyOperation()
         assertEquals(
@@ -286,7 +285,7 @@ class MediaImporterTest {
         addSource("content://picker/2", unknown, SourceMetadata(null, "video/mp2t", durationMs = 7_000))
         val result = import("content://picker/2")
         val video = items().single { it.mimeType == "video/mp2t" }
-        assertEquals(ImportResult.Imported(MediaKind.VIDEO, video.thumbnailName, NOT_DELETABLE), result)
+        assertEquals(ImportResult.Imported(video.id, MediaKind.VIDEO, video.thumbnailName, NOT_DELETABLE), result)
         assertEquals(7_000L, video.durationMs)
         assertEquals(unknown.size.toLong(), video.fileSize)
     }
@@ -467,7 +466,10 @@ class MediaImporterTest {
         val second = import("content://picker/2")
 
         val item = items().single()
-        assertEquals(ImportResult.AlreadyInVault(MediaKind.IMAGE, first.thumbnailName, NOT_DELETABLE), second)
+        assertEquals(
+            ImportResult.AlreadyInVault(first.itemId, MediaKind.IMAGE, first.thumbnailName, NOT_DELETABLE),
+            second,
+        )
         assertEquals(filesAfterFirst, vaultFiles())
         assertEquals("thumbnail skipped for a known duplicate", 1, thumbnailCalls.get())
         val ops =
@@ -503,7 +505,7 @@ class MediaImporterTest {
     fun missingThumbnailDoesNotFailTheImport() {
         thumbnailer = ThumbnailGenerator { _, _ -> null }
         addSource("content://picker/1", jpeg(20_000))
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, null, NOT_DELETABLE), import("content://picker/1"))
+        assertEquals(ImportResult.Imported("m0", MediaKind.IMAGE, null, NOT_DELETABLE), import("content://picker/1"))
         assertNull(items().single().thumbnailName)
         assertEquals(0, layout.thumbnailsDirectory.list()!!.size)
     }
@@ -512,12 +514,12 @@ class MediaImporterTest {
     fun throwingOrOversizedThumbnailDoesNotFailTheImport() {
         thumbnailer = ThumbnailGenerator { _, _ -> throw IllegalStateException("decoder") }
         addSource("content://picker/1", jpeg(20_000, seed = 1))
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, null, NOT_DELETABLE), import("content://picker/1"))
+        assertEquals(ImportResult.Imported("m0", MediaKind.IMAGE, null, NOT_DELETABLE), import("content://picker/1"))
         importer.dismissResult()
 
         thumbnailer = ThumbnailGenerator { _, _ -> ByteArray(MediaImporter.MAX_THUMBNAIL_BYTES + 1) }
         addSource("content://picker/2", jpeg(20_000, seed = 2))
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, null, NOT_DELETABLE), import("content://picker/2"))
+        assertEquals(ImportResult.Imported("m1", MediaKind.IMAGE, null, NOT_DELETABLE), import("content://picker/2"))
         assertEquals(0, layout.thumbnailsDirectory.list()!!.size)
     }
 
@@ -580,7 +582,7 @@ class MediaImporterTest {
     fun offerKeepsTheRowReadyUntilTheUserChoosesAndKeepRecordsIt() {
         val result = offered()
         val item = items().single()
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, item.thumbnailName, OriginalState.Offered), result)
+        assertEquals(ImportResult.Imported(item.id, MediaKind.IMAGE, item.thumbnailName, OriginalState.Offered), result)
         val op = onlyOperation()
         assertEquals(ImportStatus.READY_TO_DELETE_ORIGINAL, op.status)
         assertEquals("the URI is kept while the offer is open", "content://picker/1", op.sourceUri)
@@ -745,7 +747,12 @@ class MediaImporterTest {
         val result = import("content://picker/2")
 
         assertEquals(
-            ImportResult.AlreadyInVault(MediaKind.IMAGE, items().single().thumbnailName, OriginalState.Offered),
+            ImportResult.AlreadyInVault(
+                items().single().id,
+                MediaKind.IMAGE,
+                items().single().thumbnailName,
+                OriginalState.Offered,
+            ),
             result,
         )
         assertEquals(1, items().size)
@@ -903,7 +910,7 @@ class MediaImporterTest {
 
         val result = import("content://picker/big")
 
-        assertEquals(ImportResult.Imported(MediaKind.VIDEO, null, NOT_DELETABLE), result)
+        assertEquals(ImportResult.Imported(items().single().id, MediaKind.VIDEO, null, NOT_DELETABLE), result)
         val item = items().single()
         assertEquals(size, item.fileSize)
         assertEquals("video/mp4", item.mimeType)

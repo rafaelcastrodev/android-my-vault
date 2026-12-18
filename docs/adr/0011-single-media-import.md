@@ -13,6 +13,15 @@ derivam delas e não mudam nenhuma decisão aprovada.
 > resultado deixaram de dizer que o original nunca é excluído. D1–D8 não
 > mudaram.
 
+> **Atualização do M8 (ADR 0013):** a prévia do resultado (D8) não é mais
+> decifrada e decodificada no `ImportViewModel`. `ImportResult.Imported` e
+> `AlreadyInVault` levam o `itemId`, o estado da tela expõe um
+> `ThumbnailRef` e o diálogo usa a peça `VaultThumbnail` com o carregador de
+> imagens do app; `MediaImportGateway.readThumbnail` foi removido. Miniatura
+> ausente, corrompida ou nula é regenerada a partir da cópia cifrada.
+> `ThumbnailBitmaps` passou a concentrar a decodificação, o quadro de vídeo e
+> o WebP usados na importação e na regeneração. D1–D8 não mudaram.
+
 ## Contexto
 
 O M6 liga as peças dos milestones anteriores: Photo Picker → leitura em fluxo
@@ -58,7 +67,7 @@ registro começar.
   intermediário.
 - Falha (decodificador, OOM, WebP vazio ou maior que 4 MiB, erro ao gravar)
   não derruba a importação: `thumbnailName = null`. Regenerar a partir da
-  cópia cifrada é do M8.
+  cópia cifrada é do M8 (feito sob demanda, ADR 0013, D6).
 
 ## D2 — Bloqueio durante a importação
 
@@ -250,7 +259,8 @@ intactos na galeria do sistema.
 
 - Esquema v2; toda mudança futura segue com migração testada.
 - Itens importados ficam no banco e em `objects/`/`thumbs/`, mas só aparecem
-  na galeria no M9; o carregamento de miniaturas na grade é do M8.
+  na galeria no M9; o carregamento de miniaturas (ADR 0013) já é usado na
+  prévia e será usado na grade.
 - Um objeto órfão de uma importação morta entre o `rename` e o registro fica
   até a próxima passada de manutenção (próximo processo), ou até existir o
   primeiro registro se a tabela estiver vazia (ADR 0010, D4).

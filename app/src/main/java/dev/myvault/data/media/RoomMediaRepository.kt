@@ -70,6 +70,15 @@ class RoomMediaRepository(
         return dao.findByContentSha256(sha256)?.toDomain()
     }
 
+    override suspend fun replaceThumbnail(
+        id: String,
+        expected: String?,
+        replacement: String,
+    ): Boolean {
+        require(VaultStorageLayout.isValidName(replacement)) { "Invalid thumbnail name" }
+        return dao.replaceThumbnailName(id, expected, replacement) == 1
+    }
+
     override suspend fun remove(id: String): Boolean = dao.delete(id) > 0
 
     override suspend fun move(

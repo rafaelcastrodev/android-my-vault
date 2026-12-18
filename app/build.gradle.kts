@@ -98,6 +98,9 @@ dependencies {
     implementation(libs.tink.android)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.biometric.compose)
+    // Image loading without the singleton `coil` artifact and without network modules (ADR 0013, D1).
+    implementation(libs.coil.core)
+    implementation(libs.coil.compose.core)
     ksp(libs.androidx.room3.compiler)
 
     testImplementation(libs.junit)

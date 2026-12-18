@@ -15,6 +15,12 @@ class VaultApplication : Application() {
         container.vaultAccess.refresh()
     }
 
+    /** Decoded thumbnails are dropped on any trim signal (ADR 0013, D3). */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        container.images.onTrimMemory()
+    }
+
     /** Instrumented tests start each case from a fresh container after resetting the vault files. */
     @VisibleForTesting
     fun replaceContainer(replacement: AppContainer) {

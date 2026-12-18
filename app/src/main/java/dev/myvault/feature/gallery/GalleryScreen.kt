@@ -22,6 +22,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.ImageLoader
 import dev.myvault.R
 import dev.myvault.core.designsystem.component.EmptyState
 import dev.myvault.core.designsystem.component.ErrorState
@@ -40,6 +41,7 @@ object GalleryTags {
 @Composable
 fun GalleryRoute(
     onLock: () -> Unit,
+    imageLoader: ImageLoader,
     viewModel: GalleryViewModel = viewModel(),
     importViewModel: ImportViewModel<IntentSender> = viewModel(factory = ImportViewModel.Factory),
 ) {
@@ -82,6 +84,7 @@ fun GalleryRoute(
     )
     ImportDialogs(
         state = importState,
+        imageLoader = imageLoader,
         onCancel = importViewModel::cancel,
         onDismissResult = importViewModel::dismissResult,
         onDeleteOriginal = importViewModel::deleteOriginal,

@@ -18,3 +18,4 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0010](0010-private-object-storage.md) | Armazenamento privado e gerenciador de objetos cifrados | Aceita | — |
 | [0011](0011-single-media-import.md) | Importação de uma mídia (vertical slice) | Aceita | — |
 | [0012](0012-authorized-original-deletion.md) | Exclusão autorizada do original | Aceita | — |
+| [0013](0013-thumbnails-and-image-loading.md) | Miniaturas e carregamento de imagens | Aceita | — |

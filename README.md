@@ -4,13 +4,16 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M7 concluído (exclusão autorizada do original, testada também
-pelo Photo Picker real; ADR 0012). O app cria o Vault no primeiro acesso,
-desbloqueia por PIN ou digital, abre o banco cifrado em runtime, bloqueia ao
-ir para segundo plano, limpa temporários e órfãos após o primeiro desbloqueio,
-importa uma foto ou um vídeo pelo Photo Picker para o armazenamento cifrado e,
-depois da validação, oferece excluir o original pelo diálogo do sistema. A
-galeria ainda não lista os itens importados (M9).
+**Estado:** M8 concluído (miniaturas e carregamento de imagens, com teste
+manual da regeneração aprovado no aparelho; ADR 0013).
+O app cria o Vault no primeiro acesso, desbloqueia por PIN ou digital, abre o
+banco cifrado em runtime, bloqueia ao ir para segundo plano, limpa
+temporários e órfãos após o primeiro desbloqueio, importa uma foto ou um
+vídeo pelo Photo Picker para o armazenamento cifrado, oferece excluir o
+original pelo diálogo do sistema depois da validação e mostra a miniatura
+decifrada em memória pelo carregador de imagens do app, regenerando-a a
+partir da cópia cifrada quando falta ou está corrompida. A galeria ainda não
+lista os itens importados (M9).
 
 ## Requisitos
 
@@ -149,7 +152,8 @@ Detalhes: ADR 0011.
   real pelos bytes iniciais; cifra e validação pelo `VaultObjectStore`;
   deduplicação por SHA-256; miniatura WebP 512 px gerada da origem em memória
   e cifrada em `thumbs/` (falha não derruba a importação).
-- Progresso, cancelar e diálogo de resultado com prévia decifrada em memória.
+- Progresso, cancelar e diálogo de resultado com prévia carregada pelo
+  `VaultImageLoader` (ADR 0013).
   Cada bloqueio cancela a importação; operações pendentes são reconciliadas a
   cada desbloqueio.
 - Os testes JVM rodam com heap de 256 MiB (`app/build.gradle.kts`), para que a
@@ -157,6 +161,28 @@ Detalhes: ADR 0011.
   geram as fontes (JPEG, MP4 com `MediaCodec`) em
   `noBackupFilesDir/test-import-*` (apagado ao fim) e usam o Vault real do app
   de teste.
+
+## Miniaturas e carregamento de imagens
+
+Detalhes: ADR 0013.
+
+- Coil 3.7.0, só `coil-core` e `coil-compose-core`, com um `ImageLoader`
+  próprio (`VaultImageLoader`) passado às telas. Sem cache em disco, sem
+  rede, sem componentes por `ServiceLoader`, sem logger.
+- Cache de memória: 15% da classe de memória, no máximo 48 MiB; limpo a cada
+  bloqueio e em `onTrimMemory`. Pedidos com o Vault bloqueado são recusados e
+  resultados de uma sessão anterior, descartados.
+- O carregador decifra `thumbs/<nome>` num array do tamanho exato (até
+  4 MiB), decodifica com `ImageDecoder` no tamanho pedido (até 512 px) e zera
+  o array; o Coil só recebe o bitmap.
+- Miniatura ausente, corrompida, não decodificável ou nula: regenerada sob
+  demanda a partir do conteúdo cifrado (imagem por `openProxyFileDescriptor`,
+  vídeo por `MediaDataSource`), uma por vez; falhas ficam lembradas até o fim
+  do processo. Troca no banco só se o nome ainda for o antigo; o arquivo
+  antigo é apagado depois.
+- Peça de UI: `VaultThumbnail` (prévia do resultado da importação; grade no
+  M9). `ThumbnailGridScrollTest` rola uma grade só de teste com 200
+  miniaturas cifradas.
 
 ## Exclusão do original
 
@@ -224,6 +250,11 @@ mais `app/` (raiz da UI, portão de bloqueio e navegação) e
 - [Tink](https://github.com/tink-crypto/tink-java) (`tink-android`) e suas
   dependências `gson`, `jsr305` e `error_prone_annotations`: Apache 2.0
   (declarado nos POMs). Exibição dos avisos no app prevista para o M14.
+- [Coil](https://github.com/coil-kt/coil) 3.7.0 (`coil-core`,
+  `coil-compose-core`) e as dependências novas que ele traz: okio 3.18.2,
+  AndroidX ExifInterface 1.4.2 e `org.jetbrains.compose.foundation` 1.13.0:
+  Apache 2.0 (declarado nos POMs). Exibição dos avisos no app prevista para o
+  M14.
 - Ícones: [Material Symbols](https://github.com/google/material-design-icons)
   (Apache 2.0), copiados como vector drawables em `res/drawable/ic_*.xml`.
 

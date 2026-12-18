@@ -19,6 +19,17 @@ interface MediaRepository {
     /** The item whose plaintext has this SHA-256, if any (deduplication, ADR 0011 D5). */
     suspend fun findByContentSha256(sha256: ByteArray): MediaItem?
 
+    /**
+     * Points the item at a regenerated thumbnail only if its current
+     * thumbnail is still [expected] (ADR 0013, D6). Returns false when the
+     * item is gone or its thumbnail changed meanwhile.
+     */
+    suspend fun replaceThumbnail(
+        id: String,
+        expected: String?,
+        replacement: String,
+    ): Boolean
+
     /** Removes the metadata record. Returns false if absent. */
     suspend fun remove(id: String): Boolean
 

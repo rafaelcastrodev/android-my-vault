@@ -39,7 +39,7 @@ do atraso. Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
 
 | Rota | Tela | Destino de topo | Observação |
 |---|---|---|---|
-| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias"; ação de bloquear na barra superior; FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`) |
+| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias"; ação de bloquear na barra superior; FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`), com a prévia pela `VaultThumbnail` (M8, ADR 0013) |
 | `VaultRoute.Folders` | `FoldersRoute` / `FoldersScreen` | Pastas | Placeholder (M2/M12) |
 | `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | "Bloquear agora" e toggle de biometria (ativar pede PIN atual + digital, numa tela de PIN dentro da rota); troca de PIN e tempo de bloqueio no M14 |
 
@@ -84,6 +84,7 @@ Política de pilha (`VaultNavigator`):
 | `PinDots` | `component/PinInput.kt` | Indica quantos dígitos foram digitados, nunca quais |
 | `PinPad` | `component/PinInput.kt` | Teclado numérico sem estado (0–9 e apagar), teclas ≥ 56 dp |
 | `PinEntryLayout`, `PinEntryStatusText` | `component/PinEntryLayout.kt` | Tela de PIN completa: ícone, título, pontos, linha de status, teclado e ações |
+| `VaultThumbnail` | `component/VaultThumbnail.kt` | Miniatura pelo `ImageLoader` do app (ADR 0013): placeholder neutro, ícone de erro na falha; recebe o carregador explicitamente |
 
 Test tags públicas: `StatusStateTags`, `PinInputTags`, `PinEntryTags`,
 `LockScreenTags`, `SetupTags`, `UnrecoverableTags`, `SettingsTags`,

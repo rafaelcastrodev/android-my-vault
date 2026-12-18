@@ -1,10 +1,9 @@
 package dev.myvault.feature.mediaimport
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -13,7 +12,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -24,7 +22,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import coil3.ImageLoader
 import dev.myvault.R
+import dev.myvault.core.designsystem.component.VaultThumbnail
 import dev.myvault.core.designsystem.theme.VaultTheme
 import dev.myvault.data.media.ImportFailure
 import dev.myvault.data.media.ImportPhase
@@ -33,6 +33,7 @@ import dev.myvault.data.media.OriginalOutcome
 import dev.myvault.data.media.OriginalState
 import dev.myvault.data.media.original
 import dev.myvault.domain.model.MediaKind
+import dev.myvault.domain.model.ThumbnailRef
 import kotlin.math.roundToInt
 
 object ImportDialogTags {
@@ -46,6 +47,8 @@ object ImportDialogTags {
     const val DELETING = "import_deleting"
 }
 
+private val PREVIEW_HEIGHT = 200.dp
+
 /** Dialogs are separate windows: FLAG_SECURE is set on them explicitly (ADR 0009, D1). */
 private val secureModal =
     DialogProperties(
@@ -58,6 +61,7 @@ private val secureModal =
 @Composable
 fun ImportDialogs(
     state: ImportUiState,
+    imageLoader: ImageLoader,
     onCancel: () -> Unit,
     onDismissResult: () -> Unit,
     onDeleteOriginal: () -> Unit,
@@ -66,8 +70,19 @@ fun ImportDialogs(
     val progress = state.progress
     val result = state.result
     when {
-        progress != null -> ImportProgressDialog(progress, onCancel)
-        result != null -> ImportResultDialog(result, state.preview, onDismissResult, onDeleteOriginal, onKeepOriginal)
+        progress != null -> {
+            ImportProgressDialog(progress, onCancel)
+        }
+
+        result != null -> {
+            ImportResultDialog(
+                result = result,
+                preview = state.thumbnail?.let { thumbnail -> ResultPreview(thumbnail, imageLoader) },
+                onDismiss = onDismissResult,
+                onDeleteOriginal = onDeleteOriginal,
+                onKeepOriginal = onKeepOriginal,
+            )
+        }
     }
 }
 
@@ -120,6 +135,12 @@ fun ImportProgressDialog(
     )
 }
 
+/** Thumbnail of the vault copy and the loader that decrypts it (ADR 0013, D8). */
+class ResultPreview(
+    val thumbnail: ThumbnailRef,
+    val imageLoader: ImageLoader,
+)
+
 /**
  * Result of the import. While the original is offered (ADR 0012, D2) the
  * buttons are "Excluir original" and "Manter original"; while the system
@@ -128,7 +149,7 @@ fun ImportProgressDialog(
 @Composable
 fun ImportResultDialog(
     result: ImportResult,
-    preview: ImageBitmap?,
+    preview: ResultPreview?,
     onDismiss: () -> Unit,
     onDeleteOriginal: () -> Unit = {},
     onKeepOriginal: () -> Unit = {},
@@ -149,14 +170,16 @@ fun ImportResultDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (preview != null) {
-                    Image(
-                        bitmap = preview,
+                    // Fixed height: the slot keeps its size while loading or after a failure.
+                    VaultThumbnail(
+                        model = preview.thumbnail,
+                        imageLoader = preview.imageLoader,
                         contentDescription = stringResource(R.string.import_preview_description),
                         contentScale = ContentScale.Fit,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 240.dp)
+                                .height(PREVIEW_HEIGHT)
                                 .testTag(ImportDialogTags.PREVIEW),
                     )
                 }
@@ -292,7 +315,7 @@ private fun ImportProgressPreview() {
 private fun ImportOfferPreview() {
     VaultTheme {
         ImportResultDialog(
-            ImportResult.Imported(MediaKind.IMAGE, null, OriginalState.Offered),
+            ImportResult.Imported("preview", MediaKind.IMAGE, null, OriginalState.Offered),
             preview = null,
             onDismiss = {},
         )

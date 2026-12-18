@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.ImageLoader
 import dev.myvault.app.navigation.VaultNavHost
 import dev.myvault.core.designsystem.theme.VaultTheme
 import dev.myvault.core.session.GateState
@@ -27,7 +28,10 @@ object VaultAppTags {
  * vault content.
  */
 @Composable
-fun VaultApp(sessionViewModel: VaultSessionViewModel = viewModel(factory = VaultSessionViewModel.Factory)) {
+fun VaultApp(
+    imageLoader: ImageLoader,
+    sessionViewModel: VaultSessionViewModel = viewModel(factory = VaultSessionViewModel.Factory),
+) {
     // collectAsState (not the lifecycle-aware variant): the gate must reflect a lock that
     // happens while the activity is stopped before the first frame after it restarts.
     val gate by sessionViewModel.gateState.collectAsState()
@@ -50,6 +54,7 @@ fun VaultApp(sessionViewModel: VaultSessionViewModel = viewModel(factory = Vault
                     VaultNavHost(
                         navigator = sessionViewModel.navigator,
                         onLock = sessionViewModel::lock,
+                        imageLoader = imageLoader,
                     )
                 }
 

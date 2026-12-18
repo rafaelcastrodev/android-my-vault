@@ -24,7 +24,9 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        setContent { VaultApp() }
+        // The application's image loader (ADR 0013, D1), handed down explicitly to the screens.
+        val imageLoader = (application as VaultApplication).container.images.imageLoader
+        setContent { VaultApp(imageLoader) }
     }
 
     override fun onStart() {

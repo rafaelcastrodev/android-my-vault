@@ -114,7 +114,8 @@ class LargeImportMemoryTest {
         val growth = peak.get() - baseline
         Log.i(TAG, "size=$size maxHeap=$maxHeap baseline=$baseline peakGrowth=$growth elapsedMs=$elapsedMs")
         // Random bytes after an ftyp box: no frame can be extracted, so no thumbnail (D1).
-        assertEquals(ImportResult.Imported(MediaKind.VIDEO, null, NOT_DELETABLE), result)
+        val imported = result as ImportResult.Imported
+        assertEquals(ImportResult.Imported(imported.itemId, MediaKind.VIDEO, null, NOT_DELETABLE), result)
         assertTrue("heap growth $growth bytes", growth < MAX_HEAP_GROWTH)
 
         val database = checkNotNull(vault.container.session.databaseOrNull()).database

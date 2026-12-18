@@ -777,6 +777,20 @@ Critérios de aceite: - Miniaturas aparecem sem arquivos públicos
 descriptografados. - Rolagem não bloqueia a thread principal. - Cache
 limitado. - Falha de miniatura não derruba a galeria.
 
+> **Concluído (ADR 0013); teste manual da regeneração aprovado.** Coil 3.7.0
+> (só `coil-core` e `coil-compose-core`) com um `ImageLoader` próprio, sem
+> cache em disco, sem rede e sem `ServiceLoader`. Cache de memória de 15% da
+> classe de memória, no máximo 48 MiB, limpo em cada bloqueio e em
+> `onTrimMemory`; pedidos recusados com o Vault bloqueado. Fetcher próprio:
+> decifra a miniatura num array de até 4 MiB, decodifica com `ImageDecoder`
+> no tamanho pedido (até 512 px) e zera o array. Miniatura ausente,
+> corrompida ou nula é regenerada sob demanda a partir do conteúdo cifrado
+> (imagem por descritor proxy, vídeo por `MediaDataSource`), uma por vez,
+> com troca condicional no banco. A peça de miniatura substitui a prévia do
+> resultado da importação; a rolagem foi validada numa grade só de teste com
+> 200 miniaturas cifradas (a grade da galeria é do M9). Sem migração e sem
+> mudança no formato cifrado.
+
 ### M9 --- Galeria unificada e paginação
 
 **Objetivo:** implementar a experiência principal de galeria.

@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDe
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import coil3.ImageLoader
 import dev.myvault.feature.folders.FoldersRoute
 import dev.myvault.feature.gallery.GalleryRoute
 import dev.myvault.feature.settings.SettingsRoute
@@ -36,6 +37,7 @@ object VaultNavTags {
 fun VaultNavHost(
     navigator: VaultNavigator,
     onLock: () -> Unit,
+    imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
 ) {
     val backStack by navigator.backStack.collectAsState()
@@ -77,7 +79,7 @@ fun VaultNavHost(
             popTransitionSpec = { fadeIn() togetherWith fadeOut() },
             entryProvider =
                 entryProvider<VaultRoute> {
-                    entry<VaultRoute.Gallery> { GalleryRoute(onLock = onLock) }
+                    entry<VaultRoute.Gallery> { GalleryRoute(onLock = onLock, imageLoader = imageLoader) }
                     entry<VaultRoute.Folders> { FoldersRoute() }
                     entry<VaultRoute.Settings> { SettingsRoute(onLock = onLock) }
                 },

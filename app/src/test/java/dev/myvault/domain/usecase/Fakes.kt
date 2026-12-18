@@ -98,6 +98,17 @@ class FakeMediaRepository(
     override suspend fun findByContentSha256(sha256: ByteArray): MediaItem? =
         hashes.entries.firstOrNull { it.value.contentEquals(sha256) }?.let { items[it.key] }
 
+    override suspend fun replaceThumbnail(
+        id: String,
+        expected: String?,
+        replacement: String,
+    ): Boolean {
+        val item = items[id] ?: return false
+        if (item.thumbnailName != expected) return false
+        items[id] = item.copy(thumbnailName = replacement)
+        return true
+    }
+
     override suspend fun remove(id: String): Boolean = items.remove(id) != null
 
     override suspend fun move(

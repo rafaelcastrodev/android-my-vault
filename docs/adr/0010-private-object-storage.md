@@ -65,7 +65,9 @@ cancela a passada; o próximo desbloqueio a recomeça até uma terminar.
    - nomes válidos sem referência em `media_items` (`objectName` ou
      `thumbnailName`, conforme o diretório), consultados em lotes de 500.
 2. Marcar `ERROR` as linhas `READY` cujo objeto de conteúdo não existe
-   (varredura por `id` em páginas de 500). Miniatura ausente fica para o M8.
+   (varredura por `id` em páginas de 500). Miniatura ausente fica para o M8
+   (**resolvido no ADR 0013:** regenerada sob demanda pelo carregador de
+   imagens, não pela manutenção).
 3. Apagar o que o passo 1 escolheu.
 
 - Erro de banco nos passos 1–2 aborta a passada antes de qualquer exclusão.
@@ -187,4 +189,8 @@ irrecuperável, sem criar banco novo (muda o ADR 0009, D6); (C) só documentar.
   cifrados e depois validados), usado no progresso da importação; o formato e
   a validação não mudaram.
 - Banco recriado vazio: tratado pela D4 enquanto a tabela estiver vazia.
+- M8 (ADR 0013): a regeneração de miniaturas grava pelo `write` com
+  validação, sob uma reserva que protege o nome novo da manutenção até a
+  troca condicional de `thumbnailName` no banco; o arquivo antigo é apagado
+  com `delete`. Nenhuma mudança no store nem no formato.
 - Exclusão de mídia pela UI e exibição de erros de armazenamento: M13.

@@ -58,6 +58,17 @@ interface MediaItemDao {
         status: MediaStatus,
     ): Int
 
+    /**
+     * Compare-and-set of the thumbnail (ADR 0013, D6): changes the row only if
+     * it still holds [expected] (`IS` also matches `NULL`). Returns 1 or 0.
+     */
+    @Query("UPDATE media_items SET thumbnailName = :replacement WHERE id = :id AND thumbnailName IS :expected")
+    suspend fun replaceThumbnailName(
+        id: String,
+        expected: String?,
+        replacement: String,
+    ): Int
+
     @Query("UPDATE media_items SET folderId = :folderId WHERE id IN (:ids)")
     suspend fun updateFolder(
         ids: List<String>,

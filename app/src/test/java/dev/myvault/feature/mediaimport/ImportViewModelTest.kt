@@ -1,6 +1,5 @@
 package dev.myvault.feature.mediaimport
 
-import androidx.compose.ui.graphics.ImageBitmap
 import dev.myvault.data.media.DeletionAnswer
 import dev.myvault.data.media.ImportFailure
 import dev.myvault.data.media.ImportPhase
@@ -11,6 +10,7 @@ import dev.myvault.data.media.OriginalOutcome
 import dev.myvault.data.media.OriginalState
 import dev.myvault.data.media.StartResult
 import dev.myvault.domain.model.MediaKind
+import dev.myvault.domain.model.ThumbnailRef
 import dev.myvault.testing.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +19,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -34,8 +33,6 @@ class ImportViewModelTest {
         var token: Long? = 7
         val started = mutableListOf<Pair<String, Long>>()
         var cancels = 0
-        var thumbnailBytes: ByteArray? = byteArrayOf(1, 2, 3)
-        var thumbnailReads = 0
         var request: String? = "sender"
         val answers = mutableListOf<DeletionAnswer>()
         var keeps = 0
@@ -58,11 +55,6 @@ class ImportViewModelTest {
             if (state.value is ImportState.Finished) state.value = ImportState.Idle
         }
 
-        override suspend fun readThumbnail(name: String): ByteArray? {
-            thumbnailReads++
-            return thumbnailBytes?.copyOf()
-        }
-
         override suspend fun requestOriginalDeletion(): String? = request
 
         override fun onDeletionAnswer(answer: DeletionAnswer) {
@@ -75,14 +67,8 @@ class ImportViewModelTest {
     }
 
     private val importer = FakeImporter()
-    private val bitmap = object : ImageBitmap by FakeImageBitmap {}
-    private val decoded = mutableListOf<ByteArray>()
 
-    private fun viewModel() =
-        ImportViewModel(importer, decode = { bytes ->
-            decoded += bytes.copyOf()
-            bitmap
-        }, decodeDispatcher = main.dispatcher)
+    private fun viewModel() = ImportViewModel(importer)
 
     @Test
     fun pickerResultStartsWithTheTokenCapturedAtLaunch() =
@@ -135,31 +121,36 @@ class ImportViewModelTest {
         }
 
     @Test
-    fun resultWithThumbnailLoadsThePreviewAndDismissClearsIt() =
+    fun resultWithACopyExposesItsThumbnailAndDismissClearsIt() =
         runTest(main.dispatcher) {
             val vm = viewModel()
-            importer.state.value = ImportState.Finished(ImportResult.Imported(MediaKind.IMAGE, "a".repeat(32), OFFERED))
+            val result = ImportResult.Imported("item-1", MediaKind.IMAGE, "a".repeat(32), OFFERED)
+            importer.state.value = ImportState.Finished(result)
             advanceUntilIdle()
-            assertSame(bitmap, vm.uiState.value.preview)
-            assertEquals(ImportResult.Imported(MediaKind.IMAGE, "a".repeat(32), OFFERED), vm.uiState.value.result)
-            assertTrue(decoded.single().contentEquals(byteArrayOf(1, 2, 3)))
+            assertEquals(ThumbnailRef("item-1", MediaKind.IMAGE, "a".repeat(32)), vm.uiState.value.thumbnail)
+            assertEquals(result, vm.uiState.value.result)
 
             vm.dismissResult()
             advanceUntilIdle()
             assertEquals(ImportUiState(), vm.uiState.value)
+            assertNull(vm.uiState.value.thumbnail)
         }
 
     @Test
-    fun resultWithoutThumbnailHasNoPreview() =
+    fun thumbnailReferenceFollowsTheResult() =
         runTest(main.dispatcher) {
             val vm = viewModel()
             importer.state.value = ImportState.Finished(ImportResult.Failed(ImportFailure.STORAGE_FULL))
             advanceUntilIdle()
-            assertNull(vm.uiState.value.preview)
-            importer.state.value = ImportState.Finished(ImportResult.Imported(MediaKind.VIDEO, null, OFFERED))
+            assertNull(vm.uiState.value.thumbnail)
+            // No stored thumbnail: the reference still names the item, so the loader can rebuild it (ADR 0013, D6).
+            importer.state.value = ImportState.Finished(ImportResult.Imported("item-2", MediaKind.VIDEO, null, OFFERED))
             advanceUntilIdle()
-            assertNull(vm.uiState.value.preview)
-            assertTrue(decoded.isEmpty())
+            assertEquals(ThumbnailRef("item-2", MediaKind.VIDEO, null), vm.uiState.value.thumbnail)
+            importer.state.value =
+                ImportState.Finished(ImportResult.AlreadyInVault("item-3", MediaKind.IMAGE, "c".repeat(32), OFFERED))
+            advanceUntilIdle()
+            assertEquals(ThumbnailRef("item-3", MediaKind.IMAGE, "c".repeat(32)), vm.uiState.value.thumbnail)
         }
 
     @Test
@@ -189,44 +180,22 @@ class ImportViewModelTest {
         }
 
     @Test
-    fun changesOfTheOriginalDoNotReloadThePreview() =
+    fun changesOfTheOriginalKeepTheSameThumbnail() =
         runTest(main.dispatcher) {
             val vm = viewModel()
             val name = "b".repeat(32)
-            importer.state.value = ImportState.Finished(ImportResult.Imported(MediaKind.IMAGE, name, OFFERED))
+            importer.state.value = ImportState.Finished(ImportResult.Imported("item-4", MediaKind.IMAGE, name, OFFERED))
             advanceUntilIdle()
-            importer.state.value =
-                ImportState.Finished(ImportResult.Imported(MediaKind.IMAGE, name, OriginalState.Deleting))
-            advanceUntilIdle()
+            val first = vm.uiState.value.thumbnail
             val deleted = OriginalState.Settled(OriginalOutcome.DELETED)
-            importer.state.value = ImportState.Finished(ImportResult.Imported(MediaKind.IMAGE, name, deleted))
+            importer.state.value = ImportState.Finished(ImportResult.Imported("item-4", MediaKind.IMAGE, name, deleted))
             advanceUntilIdle()
-            assertEquals(1, importer.thumbnailReads)
-            assertSame(bitmap, vm.uiState.value.preview)
-            assertEquals(ImportResult.Imported(MediaKind.IMAGE, name, deleted), vm.uiState.value.result)
+            // Equal references share the image loader's cache key: no second decryption.
+            assertEquals(first, vm.uiState.value.thumbnail)
+            assertEquals(ImportResult.Imported("item-4", MediaKind.IMAGE, name, deleted), vm.uiState.value.result)
         }
 
     private companion object {
         val OFFERED = OriginalState.Offered
-    }
-
-    private object FakeImageBitmap : ImageBitmap {
-        override val colorSpace get() = throw UnsupportedOperationException()
-        override val config get() = throw UnsupportedOperationException()
-        override val hasAlpha get() = false
-        override val height get() = 1
-        override val width get() = 1
-
-        override fun prepareToDraw() = Unit
-
-        override fun readPixels(
-            buffer: IntArray,
-            startX: Int,
-            startY: Int,
-            width: Int,
-            height: Int,
-            bufferOffset: Int,
-            stride: Int,
-        ) = Unit
     }
 }

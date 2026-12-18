@@ -118,7 +118,7 @@ class MediaImportIntegrationTest {
         val result = import(source)
 
         val item = itemFor(source)
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, item.thumbnailName, NOT_DELETABLE), result)
+        assertEquals(ImportResult.Imported(item.id, MediaKind.IMAGE, item.thumbnailName, NOT_DELETABLE), result)
         assertEquals("image/jpeg", item.mimeType)
         assertContentMatches(item, source)
         val thumbnailName = checkNotNull(item.thumbnailName)
@@ -129,7 +129,6 @@ class MediaImportIntegrationTest {
         assertEquals(384, decoded.height)
         assertOperationClosed(item)
         assertArrayEquals("the original is untouched", sourceDigest, MediaFixtures.sha256(source))
-        assertArrayEquals(thumbnail, runBlocking { importer.readThumbnail(thumbnailName) })
     }
 
     @Test
@@ -139,7 +138,7 @@ class MediaImportIntegrationTest {
         val result = import(source)
 
         val item = itemFor(source)
-        assertEquals(ImportResult.Imported(MediaKind.VIDEO, item.thumbnailName, NOT_DELETABLE), result)
+        assertEquals(ImportResult.Imported(item.id, MediaKind.VIDEO, item.thumbnailName, NOT_DELETABLE), result)
         assertEquals("video/mp4", item.mimeType)
         assertEquals(MediaKind.VIDEO, item.kind)
         assertContentMatches(item, source)
@@ -157,7 +156,10 @@ class MediaImportIntegrationTest {
         val first = import(source) as ImportResult.Imported
         val objectsAfterFirst = layout.objectsDirectory.list()!!.toSet()
 
-        assertEquals(ImportResult.AlreadyInVault(MediaKind.IMAGE, first.thumbnailName, NOT_DELETABLE), import(copy))
+        assertEquals(
+            ImportResult.AlreadyInVault(first.itemId, MediaKind.IMAGE, first.thumbnailName, NOT_DELETABLE),
+            import(copy),
+        )
         assertEquals(objectsAfterFirst, layout.objectsDirectory.list()!!.toSet())
         runBlocking {
             assertEquals(1L, database.queryLong("SELECT COUNT(*) FROM media_items"))

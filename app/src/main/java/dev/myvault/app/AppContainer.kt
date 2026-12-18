@@ -2,6 +2,7 @@ package dev.myvault.app
 
 import android.content.Context
 import android.content.IntentSender
+import android.os.storage.StorageManager
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import dev.myvault.VaultApplication
@@ -30,7 +31,13 @@ import dev.myvault.data.media.MediaImporter
 import dev.myvault.data.media.MediaStoreOriginalDeletion
 import dev.myvault.data.media.ObjectReconciler
 import dev.myvault.data.media.RoomImportCatalog
+import dev.myvault.data.media.RoomMediaRepository
 import dev.myvault.data.media.RoomObjectReferences
+import dev.myvault.data.thumbnail.BitmapThumbnailDecoder
+import dev.myvault.data.thumbnail.EncryptedThumbnailRenderer
+import dev.myvault.data.thumbnail.ThumbnailLoader
+import dev.myvault.data.thumbnail.ThumbnailRepair
+import dev.myvault.data.thumbnail.VaultImageLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -99,6 +106,24 @@ class AppContainer(
             source = ContentMediaSource(appContext.contentResolver),
             thumbnails = AndroidThumbnailGenerator(appContext.contentResolver),
             deletion = MediaStoreOriginalDeletion(appContext),
+            scope = applicationScope,
+        )
+
+    /** Thumbnails rebuilt from the encrypted content when missing or broken (ADR 0013, D6/D7). */
+    private val thumbnailRepair =
+        ThumbnailRepair(
+            session = session,
+            mediaOf = { RoomMediaRepository(it.database) },
+            store = objectStore,
+            renderer = EncryptedThumbnailRenderer(appContext.getSystemService(StorageManager::class.java)),
+        )
+
+    /** The only image loader (ADR 0013): passed to the screens that show thumbnails. */
+    val images =
+        VaultImageLoader(
+            context = appContext,
+            session = session,
+            loader = ThumbnailLoader(session, objectStore, thumbnailRepair, BitmapThumbnailDecoder),
             scope = applicationScope,
         )
 

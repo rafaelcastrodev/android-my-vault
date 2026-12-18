@@ -8,15 +8,16 @@ import dev.myvault.core.storage.ObjectReservation
 import dev.myvault.core.storage.StorageException
 import dev.myvault.core.storage.StoredObject
 import dev.myvault.core.storage.VaultObjectStore
-import dev.myvault.core.storage.VaultStorageLayout
 import dev.myvault.core.storage.WritePhase
 import dev.myvault.core.storage.WriteProgress
+import dev.myvault.data.thumbnail.ThumbnailLoader
 import dev.myvault.domain.model.ImportErrorCode
 import dev.myvault.domain.model.ImportStatus
 import dev.myvault.domain.model.MediaItem
 import dev.myvault.domain.model.MediaKind
 import dev.myvault.domain.model.MediaStatus
 import dev.myvault.domain.model.NewMediaItem
+import dev.myvault.domain.model.ThumbnailRef
 import dev.myvault.domain.repository.ImportOperationRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -121,6 +122,7 @@ enum class DeletionAnswer {
 sealed interface ImportResult {
     /** Stored, validated and registered. */
     data class Imported(
+        val itemId: String,
         val kind: MediaKind,
         val thumbnailName: String?,
         val original: OriginalState,
@@ -128,6 +130,7 @@ sealed interface ImportResult {
 
     /** The same content (SHA-256) was already in the vault; nothing new was stored (D5). */
     data class AlreadyInVault(
+        val itemId: String,
         val kind: MediaKind,
         val thumbnailName: String?,
         val original: OriginalState,
@@ -143,6 +146,15 @@ sealed interface ImportResult {
     /** The vault locked during the import (D2): nothing was registered. */
     data object Interrupted : ImportResult
 }
+
+/** Thumbnail of the vault copy for the result preview (ADR 0013, D8), `null` without a copy. */
+val ImportResult.thumbnail: ThumbnailRef?
+    get() =
+        when (this) {
+            is ImportResult.Imported -> ThumbnailRef(itemId, kind, thumbnailName)
+            is ImportResult.AlreadyInVault -> ThumbnailRef(itemId, kind, thumbnailName)
+            else -> null
+        }
 
 /** The original's state for results with a vault copy, `null` otherwise. */
 val ImportResult.original: OriginalState?
@@ -220,9 +232,6 @@ interface MediaImportGateway<R : Any> {
 
     /** "Manter original": closes the offer and the dialog (`ORIGINAL_KEPT`). */
     fun keepOriginal()
-
-    /** Decrypted thumbnail bytes, in memory, for the result preview (D8); `null` if unavailable or locked. */
-    suspend fun readThumbnail(name: String): ByteArray?
 }
 
 /**
@@ -418,17 +427,6 @@ class MediaImporter<H : AutoCloseable, R : Any>(
             withOfferDatabase(open) { operations -> checkAfterRequest(operations, open, answer) }
         }
     }
-
-    override suspend fun readThumbnail(name: String): ByteArray? =
-        withContext(dispatcher) {
-            if (!VaultStorageLayout.isValidName(name)) return@withContext null
-            val cipher = session.withKeys { it.objectCipher } ?: return@withContext null
-            try {
-                store.openInputStream(ObjectKind.THUMBNAIL, name, cipher).use { readBounded(it, MAX_THUMBNAIL_BYTES) }
-            } catch (_: IOException) {
-                null
-            }
-        }
 
     /**
      * Reconciles unfinished operations (D4), skipping the import in progress
@@ -680,14 +678,24 @@ class MediaImporter<H : AutoCloseable, R : Any>(
                 when (committed) {
                     is CommitResult.Added -> {
                         unreferenced.clear()
-                        ImportResult.Imported(committed.item.kind, committed.item.thumbnailName, locked)
+                        ImportResult.Imported(
+                            committed.item.id,
+                            committed.item.kind,
+                            committed.item.thumbnailName,
+                            locked,
+                        )
                     }
 
                     is CommitResult.Duplicate -> {
                         // Not inserted: the new objects are referenced by nothing and go away now.
                         withContext(NonCancellable) { deleteObjects(unreferenced) }
                         unreferenced.clear()
-                        ImportResult.AlreadyInVault(committed.existing.kind, committed.existing.thumbnailName, locked)
+                        ImportResult.AlreadyInVault(
+                            committed.existing.id,
+                            committed.existing.kind,
+                            committed.existing.thumbnailName,
+                            locked,
+                        )
                     }
                 }
             committedResult = result
@@ -718,6 +726,7 @@ class MediaImporter<H : AutoCloseable, R : Any>(
             return withContext(NonCancellable) {
                 if (!commitAttempted) deleteObjects(unreferenced)
                 val id = operationId
+                val registeredId = if (commitAttempted && id != null) registeredItem(operations, id) else null
                 when {
                     interrupted -> {
                         ImportResult.Interrupted
@@ -727,10 +736,11 @@ class MediaImporter<H : AutoCloseable, R : Any>(
                         ImportResult.Failed(classify(e))
                     }
 
-                    commitAttempted && registered(operations, id) -> {
+                    registeredId != null -> {
                         // The transaction committed although the call failed afterwards: no offer.
                         settleRow(operations, id, ImportStatus.ORIGINAL_REMAINS, OriginalOutcome.NOT_OFFERED)
                         ImportResult.Imported(
+                            registeredId,
                             checkNotNull(kind),
                             thumbnailName,
                             OriginalState.Settled(OriginalOutcome.NOT_OFFERED),
@@ -877,14 +887,15 @@ class MediaImporter<H : AutoCloseable, R : Any>(
         reservations.forEach { store.delete(it.kind, it.name) }
     }
 
-    private suspend fun registered(
+    /** The item registered by operation [id], or `null` if the transaction did not commit. */
+    private suspend fun registeredItem(
         operations: ImportOperationRepository,
         id: String,
-    ): Boolean =
+    ): String? =
         try {
-            operations.get(id)?.status == ImportStatus.READY_TO_DELETE_ORIGINAL
+            operations.get(id)?.takeIf { it.status == ImportStatus.READY_TO_DELETE_ORIGINAL }?.mediaItemId
         } catch (_: Exception) {
-            false
+            null
         }
 
     /**
@@ -958,27 +969,9 @@ class MediaImporter<H : AutoCloseable, R : Any>(
     ) : Exception("Import failed")
 
     companion object {
-        /** Thumbnails are WebP at 512 px; anything larger is not a thumbnail. */
-        const val MAX_THUMBNAIL_BYTES = 4 * 1024 * 1024
+        /** Thumbnails are WebP at 512 px; anything larger is not a thumbnail (same bound as the loader). */
+        const val MAX_THUMBNAIL_BYTES = ThumbnailLoader.MAX_THUMBNAIL_BYTES
         const val PROGRESS_STEP_BYTES = 1024L * 1024
         private const val COPY_BUFFER_BYTES = 64 * 1024
-
-        /** Reads at most [limit] bytes; `null` if the stream is longer. */
-        internal fun readBounded(
-            input: InputStream,
-            limit: Int,
-        ): ByteArray? {
-            val out = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(COPY_BUFFER_BYTES)
-            var total = 0
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                total += count
-                if (total > limit) return null
-                out.write(buffer, 0, count)
-            }
-            return out.toByteArray()
-        }
     }
 }

@@ -17,6 +17,7 @@ import androidx.room3.useReaderConnection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.myvault.core.crypto.ObjectKind
+import dev.myvault.core.designsystem.component.VaultThumbnailTags
 import dev.myvault.data.media.ImportErrorCodes
 import dev.myvault.data.media.ImportResult
 import dev.myvault.data.media.ImportState
@@ -213,6 +214,9 @@ class OriginalDeletionFlowTest {
         // 1st import: offered (D2); the system dialog is declined.
         startImport(source)
         assertEquals(OriginalState.Offered, awaitResult { it.original == OriginalState.Offered }.original)
+        // The preview is decrypted by the app's image loader (ADR 0013, D8).
+        composeRule.waitForTag(ImportDialogTags.PREVIEW)
+        composeRule.waitForTag(VaultThumbnailTags.LOADED)
         composeRule.waitForTag(ImportDialogTags.DELETE_ORIGINAL)
         composeRule.onNodeWithTag(ImportDialogTags.DELETE_ORIGINAL).performClick()
         val (deny, _) = systemDeleteDialogButtons()
