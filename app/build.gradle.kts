@@ -101,10 +101,14 @@ dependencies {
     // Image loading without the singleton `coil` artifact and without network modules (ADR 0013, D1).
     implementation(libs.coil.core)
     implementation(libs.coil.compose.core)
+    // Paging without paging-runtime (RecyclerView/LiveData) and without room3-paging (ADR 0014, D1/D2).
+    implementation(libs.androidx.paging.common)
+    implementation(libs.androidx.paging.compose)
     ksp(libs.androidx.room3.compiler)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.paging.testing)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.test.ext.junit)
@@ -113,6 +117,7 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.room3.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.androidx.paging.testing)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

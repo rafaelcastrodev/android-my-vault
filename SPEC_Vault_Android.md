@@ -807,6 +807,22 @@ Próxima página é buscada sob demanda. - Não materializa toda a
 biblioteca. - Funciona com conjunto de teste grande. - Chaves estáveis e
 sem itens duplicados durante atualização.
 
+> **Concluído (ADR 0014); teste manual pelo Photo Picker aprovado.** Paging 3.5.3 (`paging-common` e
+> `paging-compose`) com um `PagingSource` próprio por keyset sobre o
+> repositório, sem `room3-paging` e sem offset: páginas de 40, prefetch de
+> 40, sem placeholders, até 400 itens em memória. Invalidação pelo
+> `InvalidationTracker` do Room em `media_items` (importação, movimentação,
+> exclusão e reparo de miniatura). As consultas keyset passaram para row
+> value `(sortDate, id) < (?, ?)`, que o SQLCipher do aparelho executa como
+> faixa do índice (a forma com `OR` percorria o índice); sem migração. Um
+> pager novo a cada bloqueio, desbloqueio e troca de ordem; bloqueado, a
+> fonte devolve erro sem abrir nada. Grade adaptativa com cabeçalho por mês,
+> selo de vídeo com duração, ícone de erro para itens `ERROR` e descrição
+> acessível; ordem mais recente/mais antiga em memória (persistência no
+> M14). Tocar numa miniatura não faz nada até o M10/M11. Medido no aparelho
+> com 10 000 linhas: página de 40 entre 1,3 e 12 ms conforme o estado do
+> aparelho, igual no topo e a 9 000 linhas; a conexão única basta.
+
 ### M10 --- Visualizador de imagens
 
 **Objetivo:** visualizar fotos em tela cheia.

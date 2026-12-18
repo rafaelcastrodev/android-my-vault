@@ -16,6 +16,28 @@ data class MediaObjectRow(
 )
 
 /**
+ * Keyset page queries (ADR 0014, D1). The cursor is compared as a row value,
+ * `(sortDate, id) < (?, ?)`, which SQLite (SQLCipher 4.22, SQLite 3.55)
+ * turns into a range search on the `(sortDate, id)` and
+ * `(folderId, sortDate, id)` indexes. The earlier form
+ * `sortDate < ? OR (sortDate = ? AND id < ?)` scanned the index from its
+ * start (verified with `EXPLAIN QUERY PLAN` on the device). Shared with the
+ * instrumented plan test, so the checked SQL is the SQL that runs.
+ */
+object MediaPageSql {
+    private const val COLUMNS = "SELECT * FROM media_items WHERE "
+    private const val BEFORE = "(sortDate, id) < (:sortDate, :id) ORDER BY sortDate DESC, id DESC LIMIT :limit"
+    private const val AFTER = "(sortDate, id) > (:sortDate, :id) ORDER BY sortDate ASC, id ASC LIMIT :limit"
+
+    const val ALL_DESC = COLUMNS + BEFORE
+    const val ALL_ASC = COLUMNS + AFTER
+    const val FOLDER_DESC = COLUMNS + "folderId = :folderId AND " + BEFORE
+    const val FOLDER_ASC = COLUMNS + "folderId = :folderId AND " + AFTER
+    const val UNFILED_DESC = COLUMNS + "folderId IS NULL AND " + BEFORE
+    const val UNFILED_ASC = COLUMNS + "folderId IS NULL AND " + AFTER
+}
+
+/**
  * Keyset pagination over `(sortDate, id)`. For the first page pass a cursor
  * beyond every row (see `MediaKeyset` in the data layer).
  */
@@ -75,31 +97,21 @@ interface MediaItemDao {
         folderId: String?,
     ): Int
 
-    @Query(
-        "SELECT * FROM media_items WHERE (sortDate < :sortDate OR (sortDate = :sortDate AND id < :id)) " +
-            "ORDER BY sortDate DESC, id DESC LIMIT :limit",
-    )
+    @Query(MediaPageSql.ALL_DESC)
     suspend fun pageAllDesc(
         sortDate: Instant,
         id: String,
         limit: Int,
     ): List<MediaItemEntity>
 
-    @Query(
-        "SELECT * FROM media_items WHERE (sortDate > :sortDate OR (sortDate = :sortDate AND id > :id)) " +
-            "ORDER BY sortDate ASC, id ASC LIMIT :limit",
-    )
+    @Query(MediaPageSql.ALL_ASC)
     suspend fun pageAllAsc(
         sortDate: Instant,
         id: String,
         limit: Int,
     ): List<MediaItemEntity>
 
-    @Query(
-        "SELECT * FROM media_items WHERE folderId = :folderId " +
-            "AND (sortDate < :sortDate OR (sortDate = :sortDate AND id < :id)) " +
-            "ORDER BY sortDate DESC, id DESC LIMIT :limit",
-    )
+    @Query(MediaPageSql.FOLDER_DESC)
     suspend fun pageFolderDesc(
         folderId: String,
         sortDate: Instant,
@@ -107,11 +119,7 @@ interface MediaItemDao {
         limit: Int,
     ): List<MediaItemEntity>
 
-    @Query(
-        "SELECT * FROM media_items WHERE folderId = :folderId " +
-            "AND (sortDate > :sortDate OR (sortDate = :sortDate AND id > :id)) " +
-            "ORDER BY sortDate ASC, id ASC LIMIT :limit",
-    )
+    @Query(MediaPageSql.FOLDER_ASC)
     suspend fun pageFolderAsc(
         folderId: String,
         sortDate: Instant,
@@ -119,22 +127,14 @@ interface MediaItemDao {
         limit: Int,
     ): List<MediaItemEntity>
 
-    @Query(
-        "SELECT * FROM media_items WHERE folderId IS NULL " +
-            "AND (sortDate < :sortDate OR (sortDate = :sortDate AND id < :id)) " +
-            "ORDER BY sortDate DESC, id DESC LIMIT :limit",
-    )
+    @Query(MediaPageSql.UNFILED_DESC)
     suspend fun pageUnfiledDesc(
         sortDate: Instant,
         id: String,
         limit: Int,
     ): List<MediaItemEntity>
 
-    @Query(
-        "SELECT * FROM media_items WHERE folderId IS NULL " +
-            "AND (sortDate > :sortDate OR (sortDate = :sortDate AND id > :id)) " +
-            "ORDER BY sortDate ASC, id ASC LIMIT :limit",
-    )
+    @Query(MediaPageSql.UNFILED_ASC)
     suspend fun pageUnfiledAsc(
         sortDate: Instant,
         id: String,

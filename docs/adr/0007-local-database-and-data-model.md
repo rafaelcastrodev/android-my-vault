@@ -3,6 +3,15 @@
 **Status:** Aceita (M2, 2026-12-17) — decisões D1–D5 aprovadas antes da
 implementação; detalhes de implementação abaixo verificados no aparelho.
 
+> **Atualização do M9 (ADR 0014):** as consultas de página passaram de
+> `sortDate < ? OR (sortDate = ? AND id < ?)` para o row value
+> `(sortDate, id) < (?, ?)` (constantes em `MediaPageSql`). No SQLCipher do
+> aparelho a forma antiga percorria o índice desde o início (`SCAN`) e, no
+> escopo de pasta, só usava `folderId` como faixa; a nova é uma busca por
+> faixa nos dois índices. Sem migração. A paginação com a conexão única foi
+> medida (página de 40 entre 1,3 e 12 ms conforme o estado do aparelho, igual
+> no topo e a 9 000 linhas); o WAL continua desligado. D1–D5 não mudaram.
+
 ## Contexto
 
 O M2 persiste pastas, mídias e operações de importação (spec 6). O ADR 0004

@@ -67,6 +67,14 @@
     <string name="gallery_import">Importar</string>
     <string name="gallery_empty_title">Nenhuma mídia</string>
     <string name="gallery_empty_message">Fotos e vídeos importados aparecerão aqui.</string>
+    <string name="gallery_order_show_oldest">Mostrar mais antigas primeiro</string>
+    <string name="gallery_order_show_newest">Mostrar mais recentes primeiro</string>
+    <string name="gallery_media_photo">Foto, %1$s</string>
+    <string name="gallery_media_video">Vídeo, %1$s, %2$s</string>
+    <string name="gallery_media_video_no_duration">Vídeo, %1$s</string>
+    <string name="gallery_media_photo_broken">Foto indisponível, %1$s</string>
+    <string name="gallery_media_video_broken">Vídeo indisponível, %1$s</string>
+    <string name="gallery_load_more_error">Não foi possível carregar mais itens.</string>
 
     <!-- Import (M6: one item) and deletion of the original (M7, ADR 0012) -->
     <string name="import_progress_title">Importando</string>

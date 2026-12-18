@@ -26,7 +26,11 @@ object VaultIcons {
 
     @DrawableRes val Lock = R.drawable.ic_lock
 
+    @DrawableRes val PlayFilled = R.drawable.ic_play_filled
+
     @DrawableRes val Settings = R.drawable.ic_settings
 
     @DrawableRes val SettingsFilled = R.drawable.ic_settings_filled
+
+    @DrawableRes val SwapVertical = R.drawable.ic_swap_vert
 }

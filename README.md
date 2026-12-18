@@ -4,16 +4,18 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M8 concluído (miniaturas e carregamento de imagens, com teste
-manual da regeneração aprovado no aparelho; ADR 0013).
+**Estado:** M9 concluído (galeria unificada e paginação, com teste manual
+pelo Photo Picker aprovado no aparelho; ADR 0014).
 O app cria o Vault no primeiro acesso, desbloqueia por PIN ou digital, abre o
 banco cifrado em runtime, bloqueia ao ir para segundo plano, limpa
 temporários e órfãos após o primeiro desbloqueio, importa uma foto ou um
 vídeo pelo Photo Picker para o armazenamento cifrado, oferece excluir o
-original pelo diálogo do sistema depois da validação e mostra a miniatura
-decifrada em memória pelo carregador de imagens do app, regenerando-a a
-partir da cópia cifrada quando falta ou está corrompida. A galeria ainda não
-lista os itens importados (M9).
+original pelo diálogo do sistema depois da validação e lista fotos e vídeos
+juntos numa grade paginada por data, com cabeçalho por mês, selo de vídeo e
+miniaturas decifradas em memória pelo carregador de imagens do app
+(regeneradas a partir da cópia cifrada quando faltam ou estão corrompidas).
+Tocar numa miniatura ainda não abre nada (visualizador no M10, player no
+M11).
 
 ## Requisitos
 
@@ -180,9 +182,36 @@ Detalhes: ADR 0013.
   vídeo por `MediaDataSource`), uma por vez; falhas ficam lembradas até o fim
   do processo. Troca no banco só se o nome ainda for o antigo; o arquivo
   antigo é apagado depois.
-- Peça de UI: `VaultThumbnail` (prévia do resultado da importação; grade no
-  M9). `ThumbnailGridScrollTest` rola uma grade só de teste com 200
+- Peça de UI: `VaultThumbnail` (prévia do resultado da importação e células
+  da galeria). `ThumbnailGridScrollTest` rola uma grade só de teste com 200
   miniaturas cifradas.
+
+## Galeria e paginação
+
+Detalhes e medições: ADR 0014.
+
+- Paging 3.5.3, só `paging-common` e `paging-compose` (`paging-testing` só
+  nos testes); sem `paging-runtime` e sem `room3-paging`.
+- `MediaPagingSource` por keyset `(sortDate, id)`: append depois do último
+  item, prepend pela ordem oposta invertida, refresh centrado no item mais
+  perto da âncora. As consultas usam row value
+  (`(sortDate, id) < (?, ?)`), busca por faixa no índice conferida com
+  `EXPLAIN QUERY PLAN` no aparelho.
+- Páginas de 40, carga inicial de 40, prefetch de 40, sem placeholders, no
+  máximo 400 itens em memória.
+- Invalidação pelo `InvalidationTracker` do Room em `media_items`:
+  importação, movimentação, exclusão e reparo de miniatura refazem a lista.
+- Um `Pager` novo a cada bloqueio, desbloqueio e troca de ordem; bloqueado,
+  a fonte devolve erro sem abrir nada. A UI recebe só id, tipo, referência da
+  miniatura, data, duração e se o item está quebrado (sem nome físico).
+- Ordem mais recente/mais antiga na barra superior, em memória até o processo
+  morrer (persistência no M14). Cabeçalho por mês, selo de play com duração,
+  descrição acessível com tipo e data completa; itens com status `ERROR`
+  mostram o ícone de erro.
+- `GalleryPagingDatabaseTest` usa bancos descartáveis com 10 000 linhas só de
+  metadados (`noBackupFilesDir/test-db-*`); `GalleryGridTest` e
+  `GalleryImportFlowTest` usam o Vault real do app de teste (`VaultTestRule`),
+  o primeiro com um `ImageLoader` de teste.
 
 ## Exclusão do original
 
@@ -255,6 +284,8 @@ mais `app/` (raiz da UI, portão de bloqueio e navegação) e
   AndroidX ExifInterface 1.4.2 e `org.jetbrains.compose.foundation` 1.13.0:
   Apache 2.0 (declarado nos POMs). Exibição dos avisos no app prevista para o
   M14.
+- [AndroidX Paging](https://developer.android.com/jetpack/androidx/releases/paging)
+  3.5.3 (`paging-common`, `paging-compose`): Apache 2.0.
 - Ícones: [Material Symbols](https://github.com/google/material-design-icons)
   (Apache 2.0), copiados como vector drawables em `res/drawable/ic_*.xml`.
 

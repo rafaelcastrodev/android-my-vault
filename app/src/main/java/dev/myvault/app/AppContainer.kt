@@ -33,11 +33,13 @@ import dev.myvault.data.media.ObjectReconciler
 import dev.myvault.data.media.RoomImportCatalog
 import dev.myvault.data.media.RoomMediaRepository
 import dev.myvault.data.media.RoomObjectReferences
+import dev.myvault.data.media.SessionMediaLibrary
 import dev.myvault.data.thumbnail.BitmapThumbnailDecoder
 import dev.myvault.data.thumbnail.EncryptedThumbnailRenderer
 import dev.myvault.data.thumbnail.ThumbnailLoader
 import dev.myvault.data.thumbnail.ThumbnailRepair
 import dev.myvault.data.thumbnail.VaultImageLoader
+import dev.myvault.feature.gallery.GalleryOrderStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -126,6 +128,12 @@ class AppContainer(
             loader = ThumbnailLoader(session, objectStore, thumbnailRepair, BitmapThumbnailDecoder),
             scope = applicationScope,
         )
+
+    /** The media table of the unlocked session, for the gallery pager (ADR 0014, D1/D4). */
+    val mediaLibrary = SessionMediaLibrary(session)
+
+    /** Gallery order, in memory for the life of the process (ADR 0014, D5). */
+    val galleryOrder = GalleryOrderStore()
 
     /** Unfinished import operations are reconciled at every unlock (ADR 0011 D4, ADR 0012 D5). */
     val importReconciliation =
