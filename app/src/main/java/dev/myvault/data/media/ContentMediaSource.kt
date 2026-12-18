@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.annotation.WorkerThread
 import androidx.core.net.toUri
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.time.Instant
@@ -37,6 +38,10 @@ interface MediaSource {
     /** @throws SourceUnavailableException if the source cannot be opened. */
     @WorkerThread
     fun open(uri: String): InputStream
+
+    /** Opens and closes the source without reading it (ADR 0012, D4). */
+    @WorkerThread
+    fun probe(uri: String): SourcePresence
 }
 
 /**
@@ -87,6 +92,28 @@ class ContentMediaSource(
         } catch (_: IllegalStateException) {
             null
         } ?: throw SourceUnavailableException()
+
+    override fun probe(uri: String): SourcePresence =
+        try {
+            val stream = resolver.openInputStream(uri.toUri())
+            if (stream == null) {
+                SourcePresence.UNKNOWN
+            } else {
+                try {
+                    stream.close()
+                } catch (_: IOException) {
+                    // Opened: the source exists.
+                }
+                SourcePresence.PRESENT
+            }
+        } catch (_: FileNotFoundException) {
+            SourcePresence.GONE
+        } catch (_: IOException) {
+            SourcePresence.UNKNOWN
+        } catch (_: RuntimeException) {
+            // SecurityException (grant gone), IllegalArgumentException, IllegalStateException, ...
+            SourcePresence.UNKNOWN
+        }
 
     private fun <T> query(
         uri: Uri,

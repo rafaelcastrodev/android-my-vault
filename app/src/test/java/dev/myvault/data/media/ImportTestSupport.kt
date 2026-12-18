@@ -136,9 +136,38 @@ class FakeMediaSource : MediaSource {
 
     val entries = linkedMapOf<String, Entry>()
 
+    /** Overrides [probe]; otherwise a source is present while it has an entry. */
+    val presence = linkedMapOf<String, SourcePresence>()
+    val probes = mutableListOf<String>()
+
     override fun metadata(uri: String): SourceMetadata = entries[uri]?.metadata ?: SourceMetadata()
 
     override fun open(uri: String): InputStream = entries[uri]?.open?.invoke() ?: throw SourceUnavailableException()
+
+    override fun probe(uri: String): SourcePresence {
+        synchronized(probes) { probes += uri }
+        return presence[uri] ?: if (uri in entries) SourcePresence.PRESENT else SourcePresence.GONE
+    }
+}
+
+/** Deletable sources are those in [targets]; requests are strings. */
+class FakeOriginalDeletion : OriginalDeletion<String> {
+    val targets = linkedMapOf<String, String>()
+    val requests = mutableListOf<String>()
+
+    @Volatile
+    var createFailure: RuntimeException? = null
+
+    override fun target(
+        sourceUri: String,
+        kind: dev.myvault.domain.model.MediaKind,
+    ): String? = targets[sourceUri]
+
+    override fun createRequest(targetUri: String): String {
+        createFailure?.let { throw it }
+        synchronized(requests) { requests += targetUri }
+        return "request:$targetUri"
+    }
 }
 
 /** Serves [data], blocking once at [gateAt] until [release]; [reached] opens when it blocks. */

@@ -130,6 +130,10 @@ Desde o M6 os nomes físicos vêm das reservas do `VaultObjectStore`
   terminal (`COMPLETED`, `ORIGINAL_REMAINS`, `FAILED`);
   `clearTerminalSourceUris()` limpa linhas terminais que ainda tenham URI.
 - `errorCode` aceita só `[A-Z][A-Z0-9_]{0,47}`: não comporta caminho nem URI.
+  Códigos em uso: os do M6 (ADR 0011) e, desde o M7, os motivos de
+  `ORIGINAL_REMAINS` depois do registro: `ORIGINAL_KEPT`,
+  `DELETE_UNSUPPORTED`, `DELETE_DECLINED`, `DELETE_FAILED`,
+  `DELETE_UNVERIFIED`, `SOURCE_GONE` (ADR 0012). Nenhum exige migração.
 - Enums gravados como códigos explícitos (`DatabaseConverters`); renomear uma
   constante Kotlin não altera o valor persistido.
 - Hash SHA-256 do conteúdo: adicionado no M6 pela migração v1→v2 (ADR 0011, D6).
@@ -148,6 +152,10 @@ Desde o M6 os nomes físicos vêm das reservas do `VaultObjectStore`
 
 Depois da validação a cópia do Vault existe, então falha ou cancelamento
 termina em `ORIGINAL_REMAINS`, nunca em `FAILED` (spec 8).
+Desde o M7 (ADR 0012), `ORIGINAL_DELETE_REQUESTED` é gravado antes de abrir o
+diálogo de exclusão do sistema, e `COMPLETED` só quando abrir a origem depois
+do pedido lança `FileNotFoundException`; os demais desfechos terminam em
+`ORIGINAL_REMAINS` com o motivo em `errorCode`.
 `READY_TO_DELETE_ORIGINAL`, `ORIGINAL_DELETE_REQUESTED` e `COMPLETED` exigem
 `mediaItemId`.
 

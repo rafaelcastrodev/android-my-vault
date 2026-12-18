@@ -1,6 +1,7 @@
 package dev.myvault.app
 
 import android.content.Context
+import android.content.IntentSender
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import dev.myvault.VaultApplication
@@ -26,6 +27,7 @@ import dev.myvault.core.storage.VaultStorageLayout
 import dev.myvault.data.media.AndroidThumbnailGenerator
 import dev.myvault.data.media.ContentMediaSource
 import dev.myvault.data.media.MediaImporter
+import dev.myvault.data.media.MediaStoreOriginalDeletion
 import dev.myvault.data.media.ObjectReconciler
 import dev.myvault.data.media.RoomImportCatalog
 import dev.myvault.data.media.RoomObjectReferences
@@ -88,18 +90,19 @@ class AppContainer(
             activeNames = activeObjectNames,
         )
 
-    /** Single-item import (ADR 0011); cancelled by every lock. */
-    val importer: MediaImporter<VaultDatabaseHandle> =
+    /** Single-item import (ADR 0011) and deletion of its original (ADR 0012); cancelled by every lock. */
+    val importer: MediaImporter<VaultDatabaseHandle, IntentSender> =
         MediaImporter(
             session = session,
             catalogOf = { RoomImportCatalog(it.database) },
             store = objectStore,
             source = ContentMediaSource(appContext.contentResolver),
             thumbnails = AndroidThumbnailGenerator(appContext.contentResolver),
+            deletion = MediaStoreOriginalDeletion(appContext),
             scope = applicationScope,
         )
 
-    /** Unfinished import operations are reconciled at every unlock (ADR 0011, D4). */
+    /** Unfinished import operations are reconciled at every unlock (ADR 0011 D4, ADR 0012 D5). */
     val importReconciliation =
         UnlockMaintenance(session.isUnlocked, session.generations, applicationScope, everyUnlock = true) {
             importer.reconcileOperations()

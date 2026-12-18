@@ -13,7 +13,9 @@ import dev.myvault.core.storage.WritePhase
 import dev.myvault.core.storage.WriteProgress
 import dev.myvault.domain.model.ImportErrorCode
 import dev.myvault.domain.model.ImportStatus
+import dev.myvault.domain.model.MediaItem
 import dev.myvault.domain.model.MediaKind
+import dev.myvault.domain.model.MediaStatus
 import dev.myvault.domain.model.NewMediaItem
 import dev.myvault.domain.repository.ImportOperationRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -36,6 +38,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Step shown by the import UI (spec 9.6). */
@@ -53,17 +56,81 @@ enum class ImportFailure(
     INTERNAL_ERROR(ImportErrorCodes.INTERNAL_ERROR),
 }
 
+/** How the deletion of the original ended, or why it was not offered (ADR 0012). */
+enum class OriginalOutcome(
+    /** Persisted with the terminal status; `null` when there is none. */
+    val code: ImportErrorCode?,
+) {
+    /** The source reported `FileNotFoundException` after the request (`COMPLETED`). */
+    DELETED(null),
+
+    /** "Manter original". */
+    KEPT(ImportErrorCodes.ORIGINAL_KEPT),
+
+    /** Declined in the system dialog; the source still opens. */
+    DECLINED(ImportErrorCodes.DELETE_DECLINED),
+
+    /** Confirmed, or the dialog could not be shown, and the source still opens. */
+    FAILED(ImportErrorCodes.DELETE_FAILED),
+
+    /** The check after the request could neither open the source nor prove it gone. */
+    UNVERIFIED(ImportErrorCodes.DELETE_UNVERIFIED),
+
+    /** Not offered: the source is not a MediaStore item the app can ask to delete (D1). */
+    UNSUPPORTED(ImportErrorCodes.DELETE_UNSUPPORTED),
+
+    /** Not offered: the source no longer opens (D4). */
+    SOURCE_GONE(ImportErrorCodes.SOURCE_GONE),
+
+    /** Not offered: the copy already in the vault failed the full re-read (D6). */
+    COPY_UNVERIFIED(ImportErrorCodes.VALIDATION_FAILED),
+
+    /** Not offered: the registration committed but the import could not finish normally. */
+    NOT_OFFERED(null),
+
+    /** The vault locked while the offer was open; the next unlock closes the row (D5). */
+    LOCKED(null),
+
+    /** The vault locked while the system dialog was open; the next unlock checks the source (D5). */
+    LOCKED_DURING_DELETION(null),
+}
+
+/** The original of an imported item, as shown in the result dialog (ADR 0012, D2). */
+sealed interface OriginalState {
+    /** "Excluir original" / "Manter original" can be chosen. */
+    data object Offered : OriginalState
+
+    /** Waiting for the system dialog and the check after it. */
+    data object Deleting : OriginalState
+
+    data class Settled(
+        val outcome: OriginalOutcome,
+    ) : OriginalState
+}
+
+/** Answer of the system delete dialog, as the UI saw it. */
+enum class DeletionAnswer {
+    /** `RESULT_OK`; does not prove the deletion (D4). */
+    CONFIRMED,
+    DECLINED,
+
+    /** The dialog could not be launched. */
+    NOT_SHOWN,
+}
+
 sealed interface ImportResult {
-    /** Stored, validated and registered; the original remains (M6 never deletes it). */
+    /** Stored, validated and registered. */
     data class Imported(
         val kind: MediaKind,
         val thumbnailName: String?,
+        val original: OriginalState,
     ) : ImportResult
 
     /** The same content (SHA-256) was already in the vault; nothing new was stored (D5). */
     data class AlreadyInVault(
         val kind: MediaKind,
         val thumbnailName: String?,
+        val original: OriginalState,
     ) : ImportResult
 
     data class Failed(
@@ -76,6 +143,22 @@ sealed interface ImportResult {
     /** The vault locked during the import (D2): nothing was registered. */
     data object Interrupted : ImportResult
 }
+
+/** The original's state for results with a vault copy, `null` otherwise. */
+val ImportResult.original: OriginalState?
+    get() =
+        when (this) {
+            is ImportResult.Imported -> original
+            is ImportResult.AlreadyInVault -> original
+            else -> null
+        }
+
+internal fun ImportResult.withOriginal(state: OriginalState): ImportResult =
+    when (this) {
+        is ImportResult.Imported -> copy(original = state)
+        is ImportResult.AlreadyInVault -> copy(original = state)
+        else -> this
+    }
 
 sealed interface ImportState {
     data object Idle : ImportState
@@ -99,15 +182,15 @@ sealed interface ImportState {
 enum class StartResult {
     STARTED,
 
-    /** Another import is in progress. */
+    /** Another import is in progress, or the original of the last one is still being decided. */
     BUSY,
 
     /** The selection was made in an earlier session (the vault locked since) and is dropped (D3). */
     DISCARDED,
 }
 
-/** What the import UI needs (feature/import). */
-interface MediaImportGateway {
+/** What the import UI needs (feature/mediaimport). [R] is the system delete request the UI launches. */
+interface MediaImportGateway<R : Any> {
     val state: StateFlow<ImportState>
 
     /** Captured when the picker opens; `null` while locked. */
@@ -121,8 +204,22 @@ interface MediaImportGateway {
     /** Cancels the running import, unless it is already registering the item. */
     fun cancel()
 
-    /** Drops a finished result (the dialog was closed). */
+    /** Drops a finished result (the dialog was closed); ignored while the original is offered or being deleted. */
     fun dismissResult()
+
+    /**
+     * "Excluir original" (ADR 0012, D2/D4): checks the source again, moves
+     * the operation to `ORIGINAL_DELETE_REQUESTED` and returns the system
+     * request to launch. `null` when there is nothing to launch (no offer,
+     * locked, or settled without a dialog, e.g. the source is gone).
+     */
+    suspend fun requestOriginalDeletion(): R?
+
+    /** Result of the system dialog; checked against the source and dropped after a lock (D4/D5). */
+    fun onDeletionAnswer(answer: DeletionAnswer)
+
+    /** "Manter original": closes the offer and the dialog (`ORIGINAL_KEPT`). */
+    fun keepOriginal()
 
     /** Decrypted thumbnail bytes, in memory, for the result preview (D8); `null` if unavailable or locked. */
     suspend fun readThumbnail(name: String): ByteArray?
@@ -135,8 +232,17 @@ interface MediaImportGateway {
  * MIME type from the first bytes, D7) → `ENCRYPTING` ([VaultObjectStore.write]
  * encrypts, validates and renames) → `VERIFYING` (deduplication by SHA-256,
  * thumbnail, D1/D5) → one transaction with the item and
- * `READY_TO_DELETE_ORIGINAL` → `ORIGINAL_REMAINS` (source URI cleared). The
- * original is never deleted here (M7).
+ * `READY_TO_DELETE_ORIGINAL`.
+ *
+ * Then the deletion of the original (ADR 0012): it is offered only when the
+ * source maps to a MediaStore item (D1), a duplicate's existing copy passes a
+ * full re-read (D6) and the source still opens (D4); otherwise the operation
+ * ends in `ORIGINAL_REMAINS` with the reason. The offer belongs to the
+ * session generation (D5): a lock drops it and the next unlock's
+ * reconciliation closes the row. "Excluir original" moves the operation to
+ * `ORIGINAL_DELETE_REQUESTED` before the system dialog; whatever the dialog
+ * answers, the source is opened again: gone → `COMPLETED`, still there →
+ * `ORIGINAL_REMAINS`.
  *
  * Every lock cancels the import (D2): the temporary is deleted, objects
  * already renamed are deleted, the row is left for [reconcileOperations] at
@@ -146,22 +252,43 @@ interface MediaImportGateway {
  *
  * Nothing is logged; results carry no URI, name or path.
  */
-class MediaImporter<H : AutoCloseable>(
+class MediaImporter<H : AutoCloseable, R : Any>(
     private val session: VaultSession<H>,
     private val catalogOf: (H) -> ImportCatalog,
     private val store: VaultObjectStore,
     private val source: MediaSource,
     private val thumbnails: ThumbnailGenerator,
+    private val deletion: OriginalDeletion<R>,
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val progressStepBytes: Long = PROGRESS_STEP_BYTES,
-) : MediaImportGateway {
+) : MediaImportGateway<R> {
     private enum class CancelReason { USER, LOCK }
 
     private class Active(
         val operationId: String,
         val generation: Long,
     )
+
+    /** An open offer to delete the original (ADR 0012); valid only in [generation]. */
+    private class Offer(
+        val operationId: String,
+        val generation: Long,
+        val sourceUri: String,
+        val targetUri: String,
+    ) {
+        var lockWatcher: Job? = null
+    }
+
+    private sealed interface OriginalCheck {
+        data class Offerable(
+            val targetUri: String,
+        ) : OriginalCheck
+
+        data class Refused(
+            val outcome: OriginalOutcome,
+        ) : OriginalCheck
+    }
 
     private val guard = Any()
     private var job: Job? = null
@@ -173,6 +300,13 @@ class MediaImporter<H : AutoCloseable>(
     /** Set once the item is registered: a lock afterwards does not turn success into "interrupted". */
     @Volatile
     private var committedResult: ImportResult? = null
+
+    /** Offer prepared by the running job, installed with the published result. */
+    @Volatile
+    private var preparedOffer: Offer? = null
+
+    /** The open offer; guarded by [guard]. */
+    private var offer: Offer? = null
 
     /** Serializes operation creation with reconciliation, so the reconciler never closes a fresh row. */
     private val operationMutex = Mutex()
@@ -191,10 +325,11 @@ class MediaImporter<H : AutoCloseable>(
     ): StartResult =
         synchronized(guard) {
             // Busy is decided by the published state: the job publishes its result as its last step.
-            if (mutableState.value is ImportState.Running) return StartResult.BUSY
+            if (mutableState.value is ImportState.Running || offer != null) return StartResult.BUSY
             if (!session.isUnlocked.value || session.currentGeneration() != token) return StartResult.DISCARDED
             cancelReason = null
             committedResult = null
+            preparedOffer = null
             mutableState.value = ImportState.Running(ImportPhase.COPYING, 0, null, cancellable = true)
             job = scope.launch(dispatcher) { execute(uri, token) }
             StartResult.STARTED
@@ -211,8 +346,77 @@ class MediaImporter<H : AutoCloseable>(
     }
 
     override fun dismissResult() {
-        val current = mutableState.value
-        if (current is ImportState.Finished) mutableState.compareAndSet(current, ImportState.Idle)
+        synchronized(guard) {
+            val current = mutableState.value
+            if (current !is ImportState.Finished) return
+            val original = current.result.original
+            if (original == OriginalState.Offered || original == OriginalState.Deleting) return
+            mutableState.value = ImportState.Idle
+        }
+    }
+
+    override fun keepOriginal() {
+        val kept =
+            synchronized(guard) {
+                val open = offer ?: return
+                if (currentOriginal() != OriginalState.Offered) return
+                closeOffer(open)
+                mutableState.value = ImportState.Idle
+                open
+            }
+        scope.launch(dispatcher) {
+            withOfferDatabase(kept) { operations ->
+                settleRow(operations, kept.operationId, ImportStatus.ORIGINAL_REMAINS, OriginalOutcome.KEPT)
+            }
+        }
+    }
+
+    override suspend fun requestOriginalDeletion(): R? {
+        val open =
+            synchronized(guard) {
+                val open = offer ?: return null
+                if (currentOriginal() != OriginalState.Offered) return null
+                showOriginal(OriginalState.Deleting)
+                open
+            }
+        return withContext(dispatcher) {
+            withOfferDatabase(open) { operations ->
+                // D4: the original is checked again right before the request.
+                if (source.probe(open.sourceUri) != SourcePresence.PRESENT) {
+                    settleRow(operations, open.operationId, ImportStatus.ORIGINAL_REMAINS, OriginalOutcome.SOURCE_GONE)
+                    settleOffer(open, OriginalOutcome.SOURCE_GONE)
+                    return@withOfferDatabase null
+                }
+                try {
+                    operations.transition(open.operationId, ImportStatus.ORIGINAL_DELETE_REQUESTED)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Left in READY_TO_DELETE_ORIGINAL; the next unlock closes it. No dialog without the state.
+                    settleOffer(open, OriginalOutcome.FAILED)
+                    return@withOfferDatabase null
+                }
+                try {
+                    deletion.createRequest(open.targetUri)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    checkAfterRequest(operations, open, DeletionAnswer.NOT_SHOWN)
+                    null
+                }
+            }
+        }
+    }
+
+    override fun onDeletionAnswer(answer: DeletionAnswer) {
+        val open =
+            synchronized(guard) {
+                offer?.takeIf { currentOriginal() == OriginalState.Deleting }
+            } ?: return
+        scope.launch(dispatcher) {
+            // D5: an answer that arrives after a lock is dropped; reconciliation checks the source.
+            withOfferDatabase(open) { operations -> checkAfterRequest(operations, open, answer) }
+        }
     }
 
     override suspend fun readThumbnail(name: String): ByteArray? =
@@ -235,8 +439,11 @@ class MediaImporter<H : AutoCloseable>(
     suspend fun reconcileOperations(): Boolean {
         val handle = session.databaseOrNull() ?: return false
         operationMutex.withLock {
-            val current = active?.takeIf { it.generation == session.currentGeneration() }?.operationId
-            ImportReconciler(catalogOf(handle).operations).reconcile(current)
+            val generation = session.currentGeneration()
+            val current =
+                active?.takeIf { it.generation == generation }?.operationId
+                    ?: synchronized(guard) { offer }?.takeIf { it.generation == generation }?.operationId
+            ImportReconciler(catalogOf(handle).operations, source::probe).reconcile(current)
         }
         return true
     }
@@ -270,7 +477,129 @@ class MediaImporter<H : AutoCloseable>(
                     null -> throw e
                 }
             }
-        synchronized(guard) { mutableState.value = ImportState.Finished(result) }
+        synchronized(guard) {
+            mutableState.value = ImportState.Finished(installOffer(result))
+            preparedOffer = null
+        }
+    }
+
+    /** Opens the prepared offer if the session is still the one it was prepared in (D5). Under [guard]. */
+    private fun installOffer(result: ImportResult): ImportResult {
+        if (result.original != OriginalState.Offered) return result
+        val prepared = preparedOffer
+        if (prepared == null || session.currentGeneration() != prepared.generation) {
+            return result.withOriginal(OriginalState.Settled(OriginalOutcome.LOCKED))
+        }
+        offer = prepared
+        prepared.lockWatcher =
+            scope.launch {
+                session.generations.first { it != prepared.generation }
+                synchronized(guard) {
+                    if (offer !== prepared) return@synchronized
+                    val outcome =
+                        when (currentOriginal()) {
+                            OriginalState.Deleting -> OriginalOutcome.LOCKED_DURING_DELETION
+                            else -> OriginalOutcome.LOCKED
+                        }
+                    closeOffer(prepared)
+                    showOriginal(OriginalState.Settled(outcome))
+                }
+            }
+        return result
+    }
+
+    /** Under [guard]. */
+    private fun currentOriginal(): OriginalState? = (mutableState.value as? ImportState.Finished)?.result?.original
+
+    /** Under [guard]. */
+    private fun showOriginal(state: OriginalState) {
+        val current = mutableState.value as? ImportState.Finished ?: return
+        if (current.result.original == null) return
+        mutableState.value = ImportState.Finished(current.result.withOriginal(state))
+    }
+
+    /** Under [guard]. */
+    private fun closeOffer(open: Offer) {
+        if (offer === open) offer = null
+        open.lockWatcher?.cancel()
+    }
+
+    private fun settleOffer(
+        open: Offer,
+        outcome: OriginalOutcome,
+    ) {
+        synchronized(guard) {
+            if (offer !== open) return
+            closeOffer(open)
+            showOriginal(OriginalState.Settled(outcome))
+        }
+    }
+
+    /**
+     * Runs [block] with the operations of the open database, under the
+     * reconciliation mutex, only if the vault has not locked since [open]
+     * was made (D5). `null` otherwise.
+     */
+    private suspend fun <T> withOfferDatabase(
+        open: Offer,
+        block: suspend (ImportOperationRepository) -> T?,
+    ): T? =
+        operationMutex.withLock {
+            val handle = session.databaseOrNull()
+            if (handle == null || session.currentGeneration() != open.generation) {
+                null
+            } else {
+                block(catalogOf(handle).operations)
+            }
+        }
+
+    /** D4: whatever the dialog answered, the source decides. */
+    private suspend fun checkAfterRequest(
+        operations: ImportOperationRepository,
+        open: Offer,
+        answer: DeletionAnswer,
+    ) {
+        if (synchronized(guard) { offer !== open }) return
+        val outcome =
+            when (source.probe(open.sourceUri)) {
+                SourcePresence.GONE -> {
+                    OriginalOutcome.DELETED
+                }
+
+                SourcePresence.PRESENT -> {
+                    if (answer ==
+                        DeletionAnswer.DECLINED
+                    ) {
+                        OriginalOutcome.DECLINED
+                    } else {
+                        OriginalOutcome.FAILED
+                    }
+                }
+
+                SourcePresence.UNKNOWN -> {
+                    OriginalOutcome.UNVERIFIED
+                }
+            }
+        val status = if (outcome == OriginalOutcome.DELETED) ImportStatus.COMPLETED else ImportStatus.ORIGINAL_REMAINS
+        // If this fails the row stays in ORIGINAL_DELETE_REQUESTED and the next unlock checks it again.
+        settleRow(operations, open.operationId, status, outcome)
+        settleOffer(open, outcome)
+    }
+
+    /** Best effort: a row left behind is closed by the next unlock's reconciliation. */
+    private suspend fun settleRow(
+        operations: ImportOperationRepository,
+        id: String,
+        status: ImportStatus,
+        outcome: OriginalOutcome,
+    ) {
+        try {
+            operations.transition(id, status, errorCode = outcome.code)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Reconciled at the next unlock.
+        }
     }
 
     private suspend fun importOnce(
@@ -345,22 +674,36 @@ class MediaImporter<H : AutoCloseable>(
                 )
             commitAttempted = true
             val committed = withContext(NonCancellable) { catalog.commit(id, item) }
+            // Until the offer is ready, a lock leaves the row in READY_TO_DELETE_ORIGINAL (D5).
+            val locked = OriginalState.Settled(OriginalOutcome.LOCKED)
             val result =
                 when (committed) {
                     is CommitResult.Added -> {
                         unreferenced.clear()
-                        ImportResult.Imported(committed.item.kind, committed.item.thumbnailName)
+                        ImportResult.Imported(committed.item.kind, committed.item.thumbnailName, locked)
                     }
 
                     is CommitResult.Duplicate -> {
                         // Not inserted: the new objects are referenced by nothing and go away now.
                         withContext(NonCancellable) { deleteObjects(unreferenced) }
-                        ImportResult.AlreadyInVault(committed.existing.kind, committed.existing.thumbnailName)
+                        unreferenced.clear()
+                        ImportResult.AlreadyInVault(committed.existing.kind, committed.existing.thumbnailName, locked)
                     }
                 }
             committedResult = result
-            withContext(NonCancellable) { finishOriginalRemains(operations, id) }
-            return result
+            return when (val check = checkOriginal(uri, type.kind, committed, stored, cipher)) {
+                is OriginalCheck.Offerable -> {
+                    preparedOffer = Offer(id, generation, uri, check.targetUri)
+                    result.withOriginal(OriginalState.Offered)
+                }
+
+                is OriginalCheck.Refused -> {
+                    withContext(NonCancellable) {
+                        settleRow(operations, id, ImportStatus.ORIGINAL_REMAINS, check.outcome)
+                    }
+                    result.withOriginal(OriginalState.Settled(check.outcome))
+                }
+            }
         } catch (e: CancellationException) {
             withContext(NonCancellable) {
                 if (!commitAttempted) deleteObjects(unreferenced)
@@ -385,9 +728,13 @@ class MediaImporter<H : AutoCloseable>(
                     }
 
                     commitAttempted && registered(operations, id) -> {
-                        // The transaction committed although the call failed afterwards.
-                        finishOriginalRemains(operations, id)
-                        ImportResult.Imported(checkNotNull(kind), thumbnailName)
+                        // The transaction committed although the call failed afterwards: no offer.
+                        settleRow(operations, id, ImportStatus.ORIGINAL_REMAINS, OriginalOutcome.NOT_OFFERED)
+                        ImportResult.Imported(
+                            checkNotNull(kind),
+                            thumbnailName,
+                            OriginalState.Settled(OriginalOutcome.NOT_OFFERED),
+                        )
                     }
 
                     else -> {
@@ -540,17 +887,45 @@ class MediaImporter<H : AutoCloseable>(
             false
         }
 
-    /** Best effort: if this fails, the next unlock's reconciliation does it (D4). */
-    private suspend fun finishOriginalRemains(
-        operations: ImportOperationRepository,
-        id: String,
-    ) {
-        try {
-            operations.transition(id, ImportStatus.ORIGINAL_REMAINS)
+    /**
+     * Whether the deletion of the original can be offered (ADR 0012): the
+     * source maps to a MediaStore item (D1), a duplicate's existing copy is
+     * re-read and decrypted entirely with a matching SHA-256 (D6), and the
+     * source still opens (D4).
+     */
+    private suspend fun checkOriginal(
+        uri: String,
+        kind: MediaKind,
+        committed: CommitResult,
+        stored: StoredObject,
+        cipher: VaultObjectCipher,
+    ): OriginalCheck {
+        val target =
+            try {
+                deletion.target(uri, kind)
+            } catch (_: RuntimeException) {
+                null
+            } ?: return OriginalCheck.Refused(OriginalOutcome.UNSUPPORTED)
+        if (committed is CommitResult.Duplicate && !existingCopyMatches(committed.existing, stored, cipher)) {
+            return OriginalCheck.Refused(OriginalOutcome.COPY_UNVERIFIED)
+        }
+        if (source.probe(uri) != SourcePresence.PRESENT) return OriginalCheck.Refused(OriginalOutcome.SOURCE_GONE)
+        return OriginalCheck.Offerable(target)
+    }
+
+    private suspend fun existingCopyMatches(
+        existing: MediaItem,
+        stored: StoredObject,
+        cipher: VaultObjectCipher,
+    ): Boolean {
+        if (existing.status != MediaStatus.READY) return false
+        return try {
+            val digest = store.verify(ObjectKind.CONTENT, existing.objectName, cipher)
+            digest.size == stored.plaintextSize && MessageDigest.isEqual(digest.sha256, stored.sha256)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Left in READY_TO_DELETE_ORIGINAL.
+            false
         }
     }
 

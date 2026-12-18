@@ -68,7 +68,7 @@
     <string name="gallery_empty_title">Nenhuma mídia</string>
     <string name="gallery_empty_message">Fotos e vídeos importados aparecerão aqui.</string>
 
-    <!-- Import (M6: one item; the original is not deleted yet) -->
+    <!-- Import (M6: one item) and deletion of the original (M7, ADR 0012) -->
     <string name="import_progress_title">Importando</string>
     <string name="import_phase_copying">Copiando…</string>
     <string name="import_phase_encrypting">Criptografando…</string>
@@ -77,9 +77,9 @@
     <string name="import_preview_description">Miniatura da mídia importada</string>
     <string name="import_done_photo_title">Foto importada</string>
     <string name="import_done_video_title">Vídeo importado</string>
-    <string name="import_done_message">A cópia criptografada foi verificada e está no Vault. O original não foi excluído e continua no aparelho.</string>
+    <string name="import_done_message">A cópia criptografada foi verificada e está no Vault.</string>
     <string name="import_duplicate_title">Já estava no Vault</string>
-    <string name="import_duplicate_message">Esta mídia já tinha sido importada; nenhuma cópia nova foi criada. O original não foi excluído.</string>
+    <string name="import_duplicate_message">Esta mídia já tinha sido importada; nenhuma cópia nova foi criada.</string>
     <string name="import_cancelled_title">Importação cancelada</string>
     <string name="import_cancelled_message">Nada foi salvo no Vault. O original não foi alterado.</string>
     <string name="import_interrupted_title">Importação interrompida</string>
@@ -90,6 +90,21 @@
     <string name="import_failed_space">Não há espaço livre suficiente no aparelho. O original não foi alterado.</string>
     <string name="import_failed_validation">A cópia criptografada não passou na verificação e foi descartada. O original não foi alterado.</string>
     <string name="import_failed_generic">Não foi possível importar a mídia. O original não foi alterado.</string>
+    <string name="import_original_delete">Excluir original</string>
+    <string name="import_original_keep">Manter original</string>
+    <string name="import_original_offer">Você pode excluir o original do aparelho ou mantê-lo. A exclusão pede sua confirmação numa janela do Android.</string>
+    <string name="import_original_deleting">Aguardando a confirmação do Android…</string>
+    <string name="import_original_deleted">O original foi excluído do armazenamento compartilhado do aparelho. O Vault não altera cópias em nuvem, em lixeiras de outros apps, em backups ou em mensageiros.</string>
+    <string name="import_original_kept">O original foi mantido no aparelho.</string>
+    <string name="import_original_declined">A exclusão não foi autorizada. O original continua no aparelho.</string>
+    <string name="import_original_failed">Não foi possível excluir o original. Ele continua no aparelho.</string>
+    <string name="import_original_unverified">Não foi possível confirmar se o original foi excluído. Confira na galeria do aparelho.</string>
+    <string name="import_original_unsupported">O Vault não consegue excluir o original desta origem. Ele continua onde estava.</string>
+    <string name="import_original_source_gone">O original não está mais acessível ao Vault, por isso a exclusão não foi oferecida.</string>
+    <string name="import_original_copy_unverified">A cópia que já estava no Vault não passou na conferência, por isso a exclusão do original não foi oferecida. O original continua no aparelho.</string>
+    <string name="import_original_not_offered">O original continua no aparelho.</string>
+    <string name="import_original_locked">O Vault foi bloqueado antes da exclusão. O original continua no aparelho.</string>
+    <string name="import_original_locked_deleting">O Vault foi bloqueado durante a exclusão do original. Confira na galeria do aparelho se ele foi excluído.</string>
 
     <!-- Folders -->
     <string name="folders_title">Pastas</string>

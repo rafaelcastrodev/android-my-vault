@@ -65,7 +65,8 @@ class MediaImporterTest {
     private lateinit var layout: VaultStorageLayout
     private lateinit var store: VaultObjectStore
     private lateinit var session: VaultSession<FakeHandle>
-    private lateinit var importer: MediaImporter<FakeHandle>
+    private lateinit var importer: MediaImporter<FakeHandle, String>
+    private val deletion = FakeOriginalDeletion()
 
     @Before
     fun setUp() {
@@ -92,6 +93,7 @@ class MediaImporterTest {
                     thumbnailCalls.incrementAndGet()
                     thumbnailer.generate(uri, kind)
                 },
+                deletion = deletion,
                 scope = scope,
                 dispatcher = Dispatchers.IO,
                 progressStepBytes = 1,
@@ -206,7 +208,7 @@ class MediaImporterTest {
         val result = import("content://picker/1")
 
         val item = items().single()
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, item.thumbnailName), result)
+        assertEquals(ImportResult.Imported(MediaKind.IMAGE, item.thumbnailName, NOT_DELETABLE), result)
         assertEquals("image/jpeg", item.mimeType)
         assertEquals(MediaKind.IMAGE, item.kind)
         assertEquals(bytes.size.toLong(), item.fileSize)
@@ -232,6 +234,8 @@ class MediaImporterTest {
             data.history.getValue(op.id),
         )
         assertEquals(item.id, op.mediaItemId)
+        assertEquals(ImportErrorCodes.DELETE_UNSUPPORTED, op.errorCode)
+        assertTrue("an unsupported source is never probed nor requested", deletion.requests.isEmpty())
         assertNull("source URI cleared at the terminal status", op.sourceUri)
         assertEquals(
             listOf("objects/${item.objectName}", "thumbs/${item.thumbnailName}").sorted(),
@@ -282,7 +286,7 @@ class MediaImporterTest {
         addSource("content://picker/2", unknown, SourceMetadata(null, "video/mp2t", durationMs = 7_000))
         val result = import("content://picker/2")
         val video = items().single { it.mimeType == "video/mp2t" }
-        assertEquals(ImportResult.Imported(MediaKind.VIDEO, video.thumbnailName), result)
+        assertEquals(ImportResult.Imported(MediaKind.VIDEO, video.thumbnailName, NOT_DELETABLE), result)
         assertEquals(7_000L, video.durationMs)
         assertEquals(unknown.size.toLong(), video.fileSize)
     }
@@ -463,7 +467,7 @@ class MediaImporterTest {
         val second = import("content://picker/2")
 
         val item = items().single()
-        assertEquals(ImportResult.AlreadyInVault(MediaKind.IMAGE, first.thumbnailName), second)
+        assertEquals(ImportResult.AlreadyInVault(MediaKind.IMAGE, first.thumbnailName, NOT_DELETABLE), second)
         assertEquals(filesAfterFirst, vaultFiles())
         assertEquals("thumbnail skipped for a known duplicate", 1, thumbnailCalls.get())
         val ops =
@@ -499,7 +503,7 @@ class MediaImporterTest {
     fun missingThumbnailDoesNotFailTheImport() {
         thumbnailer = ThumbnailGenerator { _, _ -> null }
         addSource("content://picker/1", jpeg(20_000))
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, null), import("content://picker/1"))
+        assertEquals(ImportResult.Imported(MediaKind.IMAGE, null, NOT_DELETABLE), import("content://picker/1"))
         assertNull(items().single().thumbnailName)
         assertEquals(0, layout.thumbnailsDirectory.list()!!.size)
     }
@@ -508,12 +512,12 @@ class MediaImporterTest {
     fun throwingOrOversizedThumbnailDoesNotFailTheImport() {
         thumbnailer = ThumbnailGenerator { _, _ -> throw IllegalStateException("decoder") }
         addSource("content://picker/1", jpeg(20_000, seed = 1))
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, null), import("content://picker/1"))
+        assertEquals(ImportResult.Imported(MediaKind.IMAGE, null, NOT_DELETABLE), import("content://picker/1"))
         importer.dismissResult()
 
         thumbnailer = ThumbnailGenerator { _, _ -> ByteArray(MediaImporter.MAX_THUMBNAIL_BYTES + 1) }
         addSource("content://picker/2", jpeg(20_000, seed = 2))
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, null), import("content://picker/2"))
+        assertEquals(ImportResult.Imported(MediaKind.IMAGE, null, NOT_DELETABLE), import("content://picker/2"))
         assertEquals(0, layout.thumbnailsDirectory.list()!!.size)
     }
 
@@ -532,6 +536,340 @@ class MediaImporterTest {
         assertEquals(StartResult.DISCARDED, importer.start("content://picker/1", token))
         assertTrue(data.operations.operations.isEmpty())
         assertEquals(ImportState.Idle, importer.state.value)
+    }
+
+    // endregion
+
+    // region Deletion of the original (ADR 0012)
+
+    private fun deletable(
+        uri: String,
+        bytes: ByteArray = jpeg(60_000),
+    ) {
+        addSource(uri, bytes)
+        deletion.targets[uri] = TARGET
+    }
+
+    private fun awaitOriginal(expected: OriginalState): ImportResult =
+        runBlocking {
+            withTimeout(30_000) {
+                importer.state.first {
+                    (it as? ImportState.Finished)?.result?.original == expected
+                } as ImportState.Finished
+            }.result
+        }
+
+    private fun awaitOperation(predicate: (dev.myvault.domain.model.ImportOperation) -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (!predicate(onlyOperation())) {
+            check(System.nanoTime() < deadline) { "operation did not reach the expected state: ${onlyOperation()}" }
+            Thread.sleep(5)
+        }
+    }
+
+    private fun offered(uri: String = "content://picker/1"): ImportResult {
+        deletable(uri)
+        val result = import(uri)
+        assertEquals(OriginalState.Offered, result.original)
+        return result
+    }
+
+    private fun requestDeletion(): String? = runBlocking { importer.requestOriginalDeletion() }
+
+    @Test
+    fun offerKeepsTheRowReadyUntilTheUserChoosesAndKeepRecordsIt() {
+        val result = offered()
+        val item = items().single()
+        assertEquals(ImportResult.Imported(MediaKind.IMAGE, item.thumbnailName, OriginalState.Offered), result)
+        val op = onlyOperation()
+        assertEquals(ImportStatus.READY_TO_DELETE_ORIGINAL, op.status)
+        assertEquals("the URI is kept while the offer is open", "content://picker/1", op.sourceUri)
+        assertEquals(listOf("content://picker/1"), source.probes)
+
+        addSource("content://picker/2", jpeg(10_000, seed = 3))
+        assertEquals("one decision at a time", StartResult.BUSY, startImport("content://picker/2"))
+        importer.dismissResult()
+        assertEquals(
+            "the offer is not dismissed by accident",
+            OriginalState.Offered,
+            importer.state.value.let {
+                (it as ImportState.Finished).result.original
+            },
+        )
+        importer.onDeletionAnswer(DeletionAnswer.CONFIRMED)
+        assertEquals("no answer without a request", ImportStatus.READY_TO_DELETE_ORIGINAL, onlyOperation().status)
+
+        importer.keepOriginal()
+
+        assertEquals(ImportState.Idle, importer.state.value)
+        awaitOperation { it.status == ImportStatus.ORIGINAL_REMAINS }
+        assertEquals(ImportErrorCodes.ORIGINAL_KEPT, onlyOperation().errorCode)
+        assertNull(onlyOperation().sourceUri)
+        assertNull(requestDeletion())
+        assertTrue(deletion.requests.isEmpty())
+        assertArrayEquals(sha256(decrypt(ObjectKind.CONTENT, item.objectName)), data.media.hashes.getValue(item.id))
+    }
+
+    @Test
+    fun confirmedDeletionIsCheckedAgainstTheSourceAndCompletes() {
+        offered()
+        val item = items().single()
+
+        assertEquals("request:$TARGET", requestDeletion())
+
+        assertEquals(listOf(TARGET), deletion.requests)
+        assertEquals(OriginalState.Deleting, (importer.state.value as ImportState.Finished).result.original)
+        assertEquals(ImportStatus.ORIGINAL_DELETE_REQUESTED, onlyOperation().status)
+        assertNull("a second tap does nothing", requestDeletion())
+        importer.dismissResult()
+        assertTrue(importer.state.value is ImportState.Finished)
+
+        // The system deleted the original: opening the source now reports FileNotFoundException.
+        source.entries.remove("content://picker/1")
+        importer.onDeletionAnswer(DeletionAnswer.CONFIRMED)
+
+        awaitOriginal(OriginalState.Settled(OriginalOutcome.DELETED))
+        val op = onlyOperation()
+        assertEquals(ImportStatus.COMPLETED, op.status)
+        assertNull(op.errorCode)
+        assertNull(op.sourceUri)
+        assertEquals(
+            listOf(
+                ImportStatus.READY_TO_DELETE_ORIGINAL,
+                ImportStatus.ORIGINAL_DELETE_REQUESTED,
+                ImportStatus.COMPLETED,
+            ),
+            data.history.getValue(op.id).takeLast(3),
+        )
+        assertTrue(decrypt(ObjectKind.CONTENT, item.objectName).isNotEmpty())
+        importer.dismissResult()
+        assertEquals(ImportState.Idle, importer.state.value)
+    }
+
+    @Test
+    fun declinedDeletionKeepsTheOriginal() {
+        offered()
+        assertNotNull(requestDeletion())
+        importer.onDeletionAnswer(DeletionAnswer.DECLINED)
+        awaitOriginal(OriginalState.Settled(OriginalOutcome.DECLINED))
+        assertEquals(ImportStatus.ORIGINAL_REMAINS, onlyOperation().status)
+        assertEquals(ImportErrorCodes.DELETE_DECLINED, onlyOperation().errorCode)
+        assertEquals(1, items().size)
+    }
+
+    @Test
+    fun resultOkDoesNotProveTheDeletion() {
+        offered()
+        assertNotNull(requestDeletion())
+        importer.onDeletionAnswer(DeletionAnswer.CONFIRMED)
+        awaitOriginal(OriginalState.Settled(OriginalOutcome.FAILED))
+        assertEquals(ImportStatus.ORIGINAL_REMAINS, onlyOperation().status)
+        assertEquals(ImportErrorCodes.DELETE_FAILED, onlyOperation().errorCode)
+    }
+
+    @Test
+    fun sourceThatCannotBeCheckedAfterTheRequestIsUnverified() {
+        offered()
+        assertNotNull(requestDeletion())
+        source.presence["content://picker/1"] = SourcePresence.UNKNOWN
+        importer.onDeletionAnswer(DeletionAnswer.CONFIRMED)
+        awaitOriginal(OriginalState.Settled(OriginalOutcome.UNVERIFIED))
+        assertEquals(ImportStatus.ORIGINAL_REMAINS, onlyOperation().status)
+        assertEquals(ImportErrorCodes.DELETE_UNVERIFIED, onlyOperation().errorCode)
+    }
+
+    @Test
+    fun requestThatCannotBeCreatedIsCheckedLikeAnyOtherResult() {
+        offered()
+        deletion.createFailure = IllegalArgumentException("not a media item")
+        assertNull(requestDeletion())
+        assertEquals(
+            OriginalState.Settled(OriginalOutcome.FAILED),
+            (importer.state.value as ImportState.Finished).result.original,
+        )
+        val op = onlyOperation()
+        assertEquals(ImportStatus.ORIGINAL_REMAINS, op.status)
+        assertEquals(ImportErrorCodes.DELETE_FAILED, op.errorCode)
+        assertTrue(ImportStatus.ORIGINAL_DELETE_REQUESTED in data.history.getValue(op.id))
+    }
+
+    @Test
+    fun dialogThatCouldNotBeShownIsAFailureWhenTheSourceRemains() {
+        offered()
+        assertNotNull(requestDeletion())
+        importer.onDeletionAnswer(DeletionAnswer.NOT_SHOWN)
+        awaitOriginal(OriginalState.Settled(OriginalOutcome.FAILED))
+        assertEquals(ImportErrorCodes.DELETE_FAILED, onlyOperation().errorCode)
+    }
+
+    @Test
+    fun sourceGoneOrUncheckableBeforeTheOfferIsNotOffered() {
+        deletable("content://picker/1")
+        source.presence["content://picker/1"] = SourcePresence.GONE
+        val result = import("content://picker/1")
+        assertEquals(OriginalState.Settled(OriginalOutcome.SOURCE_GONE), result.original)
+        assertEquals(ImportStatus.ORIGINAL_REMAINS, onlyOperation().status)
+        assertEquals(ImportErrorCodes.SOURCE_GONE, onlyOperation().errorCode)
+        importer.dismissResult()
+
+        deletable("content://picker/2", jpeg(30_000, seed = 9))
+        source.presence["content://picker/2"] = SourcePresence.UNKNOWN
+        assertEquals(OriginalState.Settled(OriginalOutcome.SOURCE_GONE), import("content://picker/2").original)
+        assertTrue(deletion.requests.isEmpty())
+    }
+
+    @Test
+    fun sourceGoneWhenTheUserTapsDeleteIsNotRequested() {
+        offered()
+        source.entries.remove("content://picker/1")
+        assertNull(requestDeletion())
+        assertEquals(
+            OriginalState.Settled(OriginalOutcome.SOURCE_GONE),
+            (importer.state.value as ImportState.Finished).result.original,
+        )
+        val op = onlyOperation()
+        assertEquals(ImportStatus.ORIGINAL_REMAINS, op.status)
+        assertEquals(ImportErrorCodes.SOURCE_GONE, op.errorCode)
+        assertTrue(ImportStatus.ORIGINAL_DELETE_REQUESTED !in data.history.getValue(op.id))
+        assertTrue(deletion.requests.isEmpty())
+    }
+
+    @Test
+    fun duplicateIsOfferedOnlyAfterTheExistingCopyIsReadInFull() {
+        val bytes = jpeg(150_000)
+        addSource("content://picker/1", bytes)
+        import("content://picker/1")
+        importer.dismissResult()
+        deletable("content://picker/2", bytes)
+
+        val result = import("content://picker/2")
+
+        assertEquals(
+            ImportResult.AlreadyInVault(MediaKind.IMAGE, items().single().thumbnailName, OriginalState.Offered),
+            result,
+        )
+        assertEquals(1, items().size)
+    }
+
+    @Test
+    fun duplicateWithACorruptedExistingCopyIsNotOffered() {
+        val bytes = jpeg(150_000)
+        addSource("content://picker/1", bytes)
+        import("content://picker/1")
+        importer.dismissResult()
+        val existing = layout.objectFile(ObjectKind.CONTENT, items().single().objectName)
+        val raw = existing.readBytes()
+        raw[raw.size / 2] = (raw[raw.size / 2].toInt() xor 0x01).toByte()
+        existing.writeBytes(raw)
+        deletable("content://picker/2", bytes)
+
+        val result = import("content://picker/2")
+
+        assertEquals(OriginalState.Settled(OriginalOutcome.COPY_UNVERIFIED), result.original)
+        val op =
+            data.operations.operations.values
+                .last()
+        assertEquals(ImportStatus.ORIGINAL_REMAINS, op.status)
+        assertEquals(ImportErrorCodes.VALIDATION_FAILED, op.errorCode)
+        importer.dismissResult()
+
+        existing.delete()
+        deletable("content://picker/3", bytes)
+        assertEquals(OriginalState.Settled(OriginalOutcome.COPY_UNVERIFIED), import("content://picker/3").original)
+        assertTrue(deletion.requests.isEmpty())
+    }
+
+    @Test
+    fun lockDropsTheOfferAndUnlockClosesTheRow() {
+        offered()
+        session.lock()
+        awaitOriginal(OriginalState.Settled(OriginalOutcome.LOCKED))
+        assertEquals(
+            "the database is closed: the row waits for the next unlock",
+            ImportStatus.READY_TO_DELETE_ORIGINAL,
+            onlyOperation().status,
+        )
+
+        unlock()
+        assertNull("the offer does not survive the lock", requestDeletion())
+        assertTrue(runBlocking { importer.reconcileOperations() })
+        val op = onlyOperation()
+        assertEquals(ImportStatus.ORIGINAL_REMAINS, op.status)
+        assertNull(op.errorCode)
+        assertNull(op.sourceUri)
+        assertTrue(deletion.requests.isEmpty())
+        importer.dismissResult()
+        assertEquals(ImportState.Idle, importer.state.value)
+    }
+
+    @Test
+    fun answerAfterALockIsDroppedAndReconciliationChecksTheSource() {
+        offered()
+        assertNotNull(requestDeletion())
+        session.lock()
+        awaitOriginal(OriginalState.Settled(OriginalOutcome.LOCKED_DURING_DELETION))
+
+        source.entries.remove("content://picker/1")
+        importer.onDeletionAnswer(DeletionAnswer.CONFIRMED)
+        unlock()
+        importer.onDeletionAnswer(DeletionAnswer.CONFIRMED)
+        Thread.sleep(100)
+        assertEquals(ImportStatus.ORIGINAL_DELETE_REQUESTED, onlyOperation().status)
+
+        assertTrue(runBlocking { importer.reconcileOperations() })
+        assertEquals(ImportStatus.COMPLETED, onlyOperation().status)
+        assertNull(onlyOperation().sourceUri)
+    }
+
+    @Test
+    fun reconciliationSkipsTheOpenOfferOfThisSession() {
+        offered()
+        assertTrue(runBlocking { importer.reconcileOperations() })
+        assertEquals(ImportStatus.READY_TO_DELETE_ORIGINAL, onlyOperation().status)
+        assertNotNull(requestDeletion())
+        assertTrue(runBlocking { importer.reconcileOperations() })
+        assertEquals(ImportStatus.ORIGINAL_DELETE_REQUESTED, onlyOperation().status)
+    }
+
+    @Test
+    fun lockWhileTheOfferIsBeingPreparedLeavesNoOffer() {
+        val bytes = jpeg(60_000)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        addSource("content://picker/1", bytes)
+        deletion.targets["content://picker/1"] = TARGET
+        source.presence["content://picker/1"] = SourcePresence.PRESENT
+        val blockingSource =
+            object : MediaSource by source {
+                override fun probe(uri: String): SourcePresence {
+                    entered.countDown()
+                    release.await(30, TimeUnit.SECONDS)
+                    return source.probe(uri)
+                }
+            }
+        session.lock()
+        importer =
+            MediaImporter(
+                session = session,
+                catalogOf = { FakeImportCatalog(it) },
+                store = store,
+                source = blockingSource,
+                thumbnails = { _, _ -> null },
+                deletion = deletion,
+                scope = scope,
+                dispatcher = Dispatchers.IO,
+            )
+        unlock()
+        assertEquals(StartResult.STARTED, startImport("content://picker/1"))
+        assertTrue(entered.await(30, TimeUnit.SECONDS))
+
+        session.lock()
+        release.countDown()
+
+        assertEquals(OriginalState.Settled(OriginalOutcome.LOCKED), awaitResult().original)
+        assertEquals(ImportStatus.READY_TO_DELETE_ORIGINAL, onlyOperation().status)
+        unlock()
+        assertNull(requestDeletion())
     }
 
     // endregion
@@ -565,7 +903,7 @@ class MediaImporterTest {
 
         val result = import("content://picker/big")
 
-        assertEquals(ImportResult.Imported(MediaKind.VIDEO, null), result)
+        assertEquals(ImportResult.Imported(MediaKind.VIDEO, null, NOT_DELETABLE), result)
         val item = items().single()
         assertEquals(size, item.fileSize)
         assertEquals("video/mp4", item.mimeType)
@@ -616,5 +954,10 @@ class MediaImporterTest {
 
     private companion object {
         val THUMBNAIL: ByteArray = "RIFF....WEBPVP8 thumbnail".toByteArray()
+
+        /** Test sources are not MediaStore items unless registered in [FakeOriginalDeletion.targets]. */
+        val NOT_DELETABLE = OriginalState.Settled(OriginalOutcome.UNSUPPORTED)
+
+        const val TARGET = "content://media/external/images/media/41"
     }
 }

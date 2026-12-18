@@ -4,6 +4,15 @@
 implementação, todas na opção recomendada. As "Escolhas de implementação"
 derivam delas e não mudam nenhuma decisão aprovada.
 
+> **Atualização do M7 (ADR 0012):** depois da transação a operação não vai
+> mais direto para `ORIGINAL_REMAINS`. Ela fica em `READY_TO_DELETE_ORIGINAL`
+> enquanto a exclusão do original é oferecida, ou termina em
+> `ORIGINAL_REMAINS` com o motivo (`DELETE_UNSUPPORTED`, `SOURCE_GONE`,
+> `VALIDATION_FAILED` para a duplicata cuja cópia não passa na releitura). O
+> reconciliador trata `ORIGINAL_DELETE_REQUESTED`, e as mensagens de
+> resultado deixaram de dizer que o original nunca é excluído. D1–D8 não
+> mudaram.
+
 ## Contexto
 
 O M6 liga as peças dos milestones anteriores: Photo Picker → leitura em fluxo
@@ -85,7 +94,8 @@ descarta o callback; o token cobre o caso em que ele chegue.
     `INTERRUPTED` (os arquivos são temporários ou objetos sem linha, que a
     manutenção de órfãos remove);
   - `READY_TO_DELETE_ORIGINAL` → `ORIGINAL_REMAINS`;
-  - `ORIGINAL_DELETE_REQUESTED` fica para o M7;
+  - `ORIGINAL_DELETE_REQUESTED`: conferência da origem, desde o M7
+    (ADR 0012, D5);
   - `clearTerminalSourceUris()` no fim.
 - Criação de operação e reconciliação usam o mesmo `Mutex`, e a operação
   ativa é registrada com a geração em que nasceu: depois de um bloqueio ela
@@ -129,8 +139,9 @@ descarta o callback; o token cobre o caso em que ele chegue.
 Diálogo com título e mensagem por resultado (importada, já estava no Vault,
 cancelada, interrompida, falha por motivo) e, quando há miniatura, uma prévia
 decifrada em memória de `thumbs/` (no máximo 4 MiB lidos; o array é zerado
-depois de decodificado). As mensagens dizem que o original não foi excluído
-(spec RF-03). A galeria continua vazia até o M9.
+depois de decodificado). No M6 as mensagens diziam que o original não foi
+excluído (spec RF-03); desde o M7 o diálogo mostra a oferta e o desfecho da
+exclusão (ADR 0012, D2 e D7). A galeria continua vazia até o M9.
 
 ## Escolhas de implementação
 
@@ -225,16 +236,15 @@ vídeo importados pelo picker real, com progresso, resultado com prévia,
 reimportação da mesma foto reconhecida como "já estava no Vault" e originais
 intactos na galeria do sistema.
 
-## Riscos para o M7
+## Riscos para o M7 (resolvidos no ADR 0012)
 
-- **`createDeleteRequest` com URIs do picker:** a URI devolvida pelo Photo
-  Picker (`content://media/picker/...`) provavelmente não é aceita por
-  `MediaStore.createDeleteRequest`, que espera URIs do MediaStore. **Não
-  verificado.** O M7 precisa descobrir como obter a URI do MediaStore (se é
-  que é possível sem permissão de mídia) ou tratar a origem como não
-  excluível.
-- A concessão de leitura da URI do picker é temporária: o M7 não pode contar
-  com a `sourceUri` depois que o processo morre.
+- **`createDeleteRequest` com URIs do picker:** confirmado que a URI do
+  picker não é aceita. O M7 converte a URI do provedor local do picker no
+  item do MediaStore com o mesmo id (verificado no aparelho) e trata as
+  demais origens como não excluíveis (ADR 0012, D1-A).
+- A concessão de leitura da URI do picker é temporária: depois que o
+  processo morre, a conferência de um `ORIGINAL_DELETE_REQUESTED` costuma
+  terminar em `DELETE_UNVERIFIED` (ADR 0012, D5).
 
 ## Consequências
 

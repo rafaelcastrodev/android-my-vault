@@ -5,11 +5,18 @@ import dev.myvault.domain.usecase.FakeImportOperationRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ImportReconcilerTest {
     private val operations = FakeImportOperationRepository()
-    private val reconciler = ImportReconciler(operations)
+    private var presence = SourcePresence.PRESENT
+    private val probed = mutableListOf<String>()
+    private val reconciler =
+        ImportReconciler(operations) { uri ->
+            probed += uri
+            presence
+        }
 
     private suspend fun operationIn(
         status: ImportStatus,
@@ -101,17 +108,69 @@ class ImportReconcilerTest {
         }
 
     @Test
-    fun readyToDeleteBecomesOriginalRemainsAndDeleteRequestedIsLeftForM7() =
+    fun readyToDeleteBecomesOriginalRemainsWithoutCheckingTheSource() =
         runTest {
             val ready = operationIn(ImportStatus.READY_TO_DELETE_ORIGINAL)
-            val requested = operationIn(ImportStatus.ORIGINAL_DELETE_REQUESTED)
             val report = reconciler.reconcile(activeOperationId = null)
             assertEquals(1, report.originalRemains)
             assertEquals(0, report.failed)
-            assertEquals(ImportStatus.ORIGINAL_REMAINS, operations.operations.getValue(ready).status)
-            assertNull(operations.operations.getValue(ready).sourceUri)
-            assertEquals("m1", operations.operations.getValue(ready).mediaItemId)
-            assertEquals(ImportStatus.ORIGINAL_DELETE_REQUESTED, operations.operations.getValue(requested).status)
+            val op = operations.operations.getValue(ready)
+            assertEquals(ImportStatus.ORIGINAL_REMAINS, op.status)
+            assertNull("an offer dropped by a lock has no reason code", op.errorCode)
+            assertNull(op.sourceUri)
+            assertEquals("m1", op.mediaItemId)
+            assertTrue("the original is never touched for a row that was not requested", probed.isEmpty())
+        }
+
+    @Test
+    fun deleteRequestedWhoseSourceIsGoneCompletes() =
+        runTest {
+            val requested = operationIn(ImportStatus.ORIGINAL_DELETE_REQUESTED)
+            presence = SourcePresence.GONE
+            val report = reconciler.reconcile(activeOperationId = null)
+            assertEquals(ImportReconciler.Report(0, 0, 0, completed = 1), report)
+            val op = operations.operations.getValue(requested)
+            assertEquals(ImportStatus.COMPLETED, op.status)
+            assertNull(op.errorCode)
+            assertNull(op.sourceUri)
+            assertEquals(listOf("content://picker/item"), probed)
+        }
+
+    @Test
+    fun deleteRequestedWhoseSourceStillOpensFailed() =
+        runTest {
+            val requested = operationIn(ImportStatus.ORIGINAL_DELETE_REQUESTED)
+            presence = SourcePresence.PRESENT
+            assertEquals(1, reconciler.reconcile(activeOperationId = null).originalRemains)
+            val op = operations.operations.getValue(requested)
+            assertEquals(ImportStatus.ORIGINAL_REMAINS, op.status)
+            assertEquals(ImportErrorCodes.DELETE_FAILED, op.errorCode)
+            assertNull(op.sourceUri)
+        }
+
+    @Test
+    fun deleteRequestedThatCannotBeCheckedIsUnverified() =
+        runTest {
+            val unknown = operationIn(ImportStatus.ORIGINAL_DELETE_REQUESTED)
+            val noUri = operationIn(ImportStatus.ORIGINAL_DELETE_REQUESTED)
+            operations.operations[noUri] = operations.operations.getValue(noUri).copy(sourceUri = null)
+            presence = SourcePresence.UNKNOWN
+            assertEquals(2, reconciler.reconcile(activeOperationId = null).originalRemains)
+            listOf(unknown, noUri).forEach { id ->
+                val op = operations.operations.getValue(id)
+                assertEquals(ImportStatus.ORIGINAL_REMAINS, op.status)
+                assertEquals(ImportErrorCodes.DELETE_UNVERIFIED, op.errorCode)
+            }
+            assertEquals("a row without URI is not probed", 1, probed.size)
+        }
+
+    @Test
+    fun activeDeleteRequestIsSkipped() =
+        runTest {
+            val active = operationIn(ImportStatus.ORIGINAL_DELETE_REQUESTED)
+            reconciler.reconcile(activeOperationId = active)
+            assertEquals(ImportStatus.ORIGINAL_DELETE_REQUESTED, operations.operations.getValue(active).status)
+            assertTrue(probed.isEmpty())
         }
 
     @Test

@@ -30,6 +30,9 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.util.UUID
 
+/** `file:` sources are not MediaStore items: the deletion is never offered (ADR 0012, D1). */
+private val NOT_DELETABLE = OriginalState.Settled(OriginalOutcome.UNSUPPORTED)
+
 /**
  * M6 end to end on the device with the app's real container: the importer
  * with [ContentMediaSource], [AndroidThumbnailGenerator], the object store
@@ -87,7 +90,7 @@ class MediaImportIntegrationTest {
                 1L,
                 database.queryLong(
                     "SELECT COUNT(*) FROM import_operations WHERE mediaItemId = '${item.id}' " +
-                        "AND status = 'ORIGINAL_REMAINS' AND sourceUri IS NULL",
+                        "AND status = 'ORIGINAL_REMAINS' AND errorCode = 'DELETE_UNSUPPORTED' AND sourceUri IS NULL",
                 ),
             )
             assertEquals(
@@ -115,7 +118,7 @@ class MediaImportIntegrationTest {
         val result = import(source)
 
         val item = itemFor(source)
-        assertEquals(ImportResult.Imported(MediaKind.IMAGE, item.thumbnailName), result)
+        assertEquals(ImportResult.Imported(MediaKind.IMAGE, item.thumbnailName, NOT_DELETABLE), result)
         assertEquals("image/jpeg", item.mimeType)
         assertContentMatches(item, source)
         val thumbnailName = checkNotNull(item.thumbnailName)
@@ -136,7 +139,7 @@ class MediaImportIntegrationTest {
         val result = import(source)
 
         val item = itemFor(source)
-        assertEquals(ImportResult.Imported(MediaKind.VIDEO, item.thumbnailName), result)
+        assertEquals(ImportResult.Imported(MediaKind.VIDEO, item.thumbnailName, NOT_DELETABLE), result)
         assertEquals("video/mp4", item.mimeType)
         assertEquals(MediaKind.VIDEO, item.kind)
         assertContentMatches(item, source)
@@ -154,7 +157,7 @@ class MediaImportIntegrationTest {
         val first = import(source) as ImportResult.Imported
         val objectsAfterFirst = layout.objectsDirectory.list()!!.toSet()
 
-        assertEquals(ImportResult.AlreadyInVault(MediaKind.IMAGE, first.thumbnailName), import(copy))
+        assertEquals(ImportResult.AlreadyInVault(MediaKind.IMAGE, first.thumbnailName, NOT_DELETABLE), import(copy))
         assertEquals(objectsAfterFirst, layout.objectsDirectory.list()!!.toSet())
         runBlocking {
             assertEquals(1L, database.queryLong("SELECT COUNT(*) FROM media_items"))

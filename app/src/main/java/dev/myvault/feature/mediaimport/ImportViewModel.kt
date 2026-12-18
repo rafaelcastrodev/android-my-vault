@@ -1,5 +1,6 @@
 package dev.myvault.feature.mediaimport
 
+import android.content.IntentSender
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -8,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.myvault.app.vaultContainer
+import dev.myvault.data.media.DeletionAnswer
 import dev.myvault.data.media.ImportPhase
 import dev.myvault.data.media.ImportResult
 import dev.myvault.data.media.ImportState
@@ -17,8 +19,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,18 +46,25 @@ data class ImportUiState(
 }
 
 /**
- * Screen side of the application-scoped importer (ADR 0011). It keeps no
- * import state of its own except the selection token captured when the
- * picker opens (D3) and the preview bitmap, so it can be disposed with the
- * navigation tree at every lock.
+ * Screen side of the application-scoped importer (ADRs 0011 and 0012). It
+ * keeps no import state of its own except the selection token captured when
+ * the picker opens (D3), the preview bitmap and the system delete request
+ * waiting to be launched, so it can be disposed with the navigation tree at
+ * every lock.
+ *
+ * @param R the system delete request (`IntentSender` in the app).
  */
-class ImportViewModel(
-    private val importer: MediaImportGateway,
+class ImportViewModel<R : Any>(
+    private val importer: MediaImportGateway<R>,
     private val decode: (ByteArray) -> ImageBitmap? = ::decodePreview,
     private val decodeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val preview = MutableStateFlow<ImageBitmap?>(null)
     private var selectionToken: Long? = null
+    private val mutableDeleteRequest = MutableStateFlow<R?>(null)
+
+    /** System delete dialog to launch once; cleared by [onDeleteRequestLaunched]. */
+    val deleteRequest: StateFlow<R?> = mutableDeleteRequest.asStateFlow()
 
     val uiState: StateFlow<ImportUiState> =
         combine(importer.state, preview) { state, bitmap ->
@@ -73,16 +85,20 @@ class ImportViewModel(
 
     init {
         viewModelScope.launch {
-            importer.state.collectLatest { state ->
-                preview.value = null
-                val name = (state as? ImportState.Finished)?.result?.thumbnailName() ?: return@collectLatest
-                val bytes = importer.readThumbnail(name) ?: return@collectLatest
-                try {
-                    preview.value = withContext(decodeDispatcher) { decode(bytes) }
-                } finally {
-                    bytes.fill(0)
+            // Keyed by the thumbnail: changes of the original's state do not reload the preview.
+            importer.state
+                .map { (it as? ImportState.Finished)?.result?.thumbnailName() }
+                .distinctUntilChanged()
+                .collectLatest { name ->
+                    preview.value = null
+                    if (name == null) return@collectLatest
+                    val bytes = importer.readThumbnail(name) ?: return@collectLatest
+                    try {
+                        preview.value = withContext(decodeDispatcher) { decode(bytes) }
+                    } finally {
+                        bytes.fill(0)
+                    }
                 }
-            }
         }
     }
 
@@ -105,14 +121,39 @@ class ImportViewModel(
     fun cancel() = importer.cancel()
 
     fun dismissResult() {
-        preview.value = null
         importer.dismissResult()
     }
+
+    /** "Excluir original" (ADR 0012, D2): asks the importer for the system request. */
+    fun deleteOriginal() {
+        viewModelScope.launch {
+            importer.requestOriginalDeletion()?.let { mutableDeleteRequest.value = it }
+        }
+    }
+
+    /** The request was handed to the activity; it is not launched again (rotation). */
+    fun onDeleteRequestLaunched() {
+        mutableDeleteRequest.value = null
+    }
+
+    /** Result of the system dialog; `null` when it could not be launched. */
+    fun onDeleteAnswer(confirmed: Boolean?) {
+        importer.onDeletionAnswer(
+            when (confirmed) {
+                true -> DeletionAnswer.CONFIRMED
+                false -> DeletionAnswer.DECLINED
+                null -> DeletionAnswer.NOT_SHOWN
+            },
+        )
+    }
+
+    /** "Manter original". */
+    fun keepOriginal() = importer.keepOriginal()
 
     companion object {
         val Factory =
             viewModelFactory {
-                initializer { ImportViewModel(vaultContainer().importer) }
+                initializer { ImportViewModel<IntentSender>(vaultContainer().importer) }
             }
     }
 }

@@ -410,10 +410,18 @@ O modelo final deve ser revisado antes da primeira migração Room.
 -   `errorCode`: código interno (`[A-Z][A-Z0-9_]*`), sem caminho ou
     conteúdo sensível. Usados desde o M6: `SOURCE_UNREADABLE`,
     `UNSUPPORTED_TYPE`, `STORAGE_FULL`, `VALIDATION_FAILED`,
-    `STORAGE_ERROR`, `INTERNAL_ERROR`, `CANCELLED`, `INTERRUPTED`.
--   Reconciliação a cada desbloqueio (M6): operações antes do registro do
-    item → FAILED/`INTERRUPTED`; READY_TO_DELETE_ORIGINAL →
-    ORIGINAL_REMAINS; ORIGINAL_DELETE_REQUESTED fica para o M7.
+    `STORAGE_ERROR`, `INTERNAL_ERROR`, `CANCELLED`, `INTERRUPTED`. Desde
+    o M7 (ADR 0012, sem migração), motivos de ORIGINAL_REMAINS:
+    `ORIGINAL_KEPT`, `DELETE_UNSUPPORTED`, `DELETE_DECLINED`,
+    `DELETE_FAILED`, `DELETE_UNVERIFIED`, `SOURCE_GONE` (e
+    `VALIDATION_FAILED` para a duplicata cuja cópia existente não passa na
+    releitura).
+-   Reconciliação a cada desbloqueio (M6/M7): operações antes do registro
+    do item → FAILED/`INTERRUPTED`; READY_TO_DELETE_ORIGINAL (oferta
+    descartada pelo bloqueio) → ORIGINAL_REMAINS; ORIGINAL_DELETE_REQUESTED
+    → abre a `sourceUri`: `FileNotFoundException` → COMPLETED; ainda abre →
+    ORIGINAL_REMAINS/`DELETE_FAILED`; outra falha → ORIGINAL_REMAINS/
+    `DELETE_UNVERIFIED`.
 
 ### Regras de dados
 
@@ -737,6 +745,22 @@ validação da cópia. - Cancelamento não causa perda. - Falha de exclusão
 mantém cópia do Vault e informa que o original permanece. - Não alegar
 exclusão de nuvem, lixeiras ou cópias externas. - Testes em versões
 Android-alvo.
+
+> **Concluído (ADR 0012); teste manual pelo Photo Picker aprovado.**
+> Depois da transação, a exclusão é oferecida
+> ("Excluir original" / "Manter original" no diálogo de resultado) só
+> quando a origem vira um item do MediaStore: URI do MediaStore, URI do
+> provedor local do Photo Picker do próprio usuário (id = `_ID`, verificado
+> no aparelho) ou documento SAF de mídia/armazenamento via `getMediaUri`;
+> as demais não são excluíveis. Duplicatas só recebem a oferta depois de
+> reler e decifrar a cópia existente inteira. A origem é aberta antes de
+> oferecer e depois de qualquer resposta do `createDeleteRequest`
+> (permanente): `FileNotFoundException` → COMPLETED; senão
+> ORIGINAL_REMAINS com o motivo. A oferta vale na geração da sessão; o
+> bloqueio a descarta e o reconciliador confere ORIGINAL_DELETE_REQUESTED.
+> O diálogo do sistema só pausa a activity (verificado), então o Vault não
+> bloqueia durante a confirmação. Nenhuma permissão nova e nenhuma
+> migração. Testado no Android 17 (aparelho de referência).
 
 ### M8 --- Miniaturas e carregamento de imagens
 

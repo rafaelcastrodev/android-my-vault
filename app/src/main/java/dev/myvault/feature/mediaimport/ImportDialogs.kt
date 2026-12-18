@@ -29,6 +29,9 @@ import dev.myvault.core.designsystem.theme.VaultTheme
 import dev.myvault.data.media.ImportFailure
 import dev.myvault.data.media.ImportPhase
 import dev.myvault.data.media.ImportResult
+import dev.myvault.data.media.OriginalOutcome
+import dev.myvault.data.media.OriginalState
+import dev.myvault.data.media.original
 import dev.myvault.domain.model.MediaKind
 import kotlin.math.roundToInt
 
@@ -38,6 +41,9 @@ object ImportDialogTags {
     const val RESULT = "import_result"
     const val PREVIEW = "import_preview"
     const val DISMISS = "import_dismiss"
+    const val DELETE_ORIGINAL = "import_delete_original"
+    const val KEEP_ORIGINAL = "import_keep_original"
+    const val DELETING = "import_deleting"
 }
 
 /** Dialogs are separate windows: FLAG_SECURE is set on them explicitly (ADR 0009, D1). */
@@ -54,12 +60,14 @@ fun ImportDialogs(
     state: ImportUiState,
     onCancel: () -> Unit,
     onDismissResult: () -> Unit,
+    onDeleteOriginal: () -> Unit,
+    onKeepOriginal: () -> Unit,
 ) {
     val progress = state.progress
     val result = state.result
     when {
         progress != null -> ImportProgressDialog(progress, onCancel)
-        result != null -> ImportResultDialog(result, state.preview, onDismissResult)
+        result != null -> ImportResultDialog(result, state.preview, onDismissResult, onDeleteOriginal, onKeepOriginal)
     }
 }
 
@@ -112,15 +120,26 @@ fun ImportProgressDialog(
     )
 }
 
+/**
+ * Result of the import. While the original is offered (ADR 0012, D2) the
+ * buttons are "Excluir original" and "Manter original"; while the system
+ * dialog is open, none; afterwards, "OK".
+ */
 @Composable
 fun ImportResultDialog(
     result: ImportResult,
     preview: ImageBitmap?,
     onDismiss: () -> Unit,
+    onDeleteOriginal: () -> Unit = {},
+    onKeepOriginal: () -> Unit = {},
 ) {
     val (title, message) = resultTexts(result)
+    val original = result.original
+    val originalMessage = original?.let { originalText(it) }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (original != OriginalState.Offered && original != OriginalState.Deleting) onDismiss()
+        },
         properties = secureModal,
         modifier = Modifier.testTag(ImportDialogTags.RESULT),
         title = { Text(text = title) },
@@ -142,15 +161,76 @@ fun ImportResultDialog(
                     )
                 }
                 Text(text = message)
+                if (originalMessage != null) Text(text = originalMessage)
+                if (original == OriginalState.Deleting) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag(ImportDialogTags.DELETING))
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag(ImportDialogTags.DISMISS)) {
-                Text(text = stringResource(R.string.action_ok))
+            when (original) {
+                OriginalState.Offered -> {
+                    TextButton(
+                        onClick = onDeleteOriginal,
+                        modifier = Modifier.testTag(ImportDialogTags.DELETE_ORIGINAL),
+                    ) {
+                        Text(text = stringResource(R.string.import_original_delete))
+                    }
+                }
+
+                // No button while the system dialog is open.
+                OriginalState.Deleting -> {}
+
+                else -> {
+                    TextButton(onClick = onDismiss, modifier = Modifier.testTag(ImportDialogTags.DISMISS)) {
+                        Text(text = stringResource(R.string.action_ok))
+                    }
+                }
+            }
+        },
+        dismissButton =
+            if (original == OriginalState.Offered) {
+                {
+                    TextButton(onClick = onKeepOriginal, modifier = Modifier.testTag(ImportDialogTags.KEEP_ORIGINAL)) {
+                        Text(text = stringResource(R.string.import_original_keep))
+                    }
+                }
+            } else {
+                null
+            },
+    )
+}
+
+/** D7: never claims removal from clouds, trash bins, backups or messengers, nor physical erasure. */
+@Composable
+private fun originalText(state: OriginalState): String =
+    stringResource(
+        when (state) {
+            OriginalState.Offered -> {
+                R.string.import_original_offer
+            }
+
+            OriginalState.Deleting -> {
+                R.string.import_original_deleting
+            }
+
+            is OriginalState.Settled -> {
+                when (state.outcome) {
+                    OriginalOutcome.DELETED -> R.string.import_original_deleted
+                    OriginalOutcome.KEPT -> R.string.import_original_kept
+                    OriginalOutcome.DECLINED -> R.string.import_original_declined
+                    OriginalOutcome.FAILED -> R.string.import_original_failed
+                    OriginalOutcome.UNVERIFIED -> R.string.import_original_unverified
+                    OriginalOutcome.UNSUPPORTED -> R.string.import_original_unsupported
+                    OriginalOutcome.SOURCE_GONE -> R.string.import_original_source_gone
+                    OriginalOutcome.COPY_UNVERIFIED -> R.string.import_original_copy_unverified
+                    OriginalOutcome.NOT_OFFERED -> R.string.import_original_not_offered
+                    OriginalOutcome.LOCKED -> R.string.import_original_locked
+                    OriginalOutcome.LOCKED_DURING_DELETION -> R.string.import_original_locked_deleting
+                }
             }
         },
     )
-}
 
 @Composable
 private fun resultTexts(result: ImportResult): Pair<String, String> =
@@ -204,6 +284,18 @@ private fun resultTexts(result: ImportResult): Pair<String, String> =
 private fun ImportProgressPreview() {
     VaultTheme {
         ImportProgressDialog(ImportProgressUi(ImportPhase.ENCRYPTING, 0.42f, cancellable = true), onCancel = {})
+    }
+}
+
+@Preview
+@Composable
+private fun ImportOfferPreview() {
+    VaultTheme {
+        ImportResultDialog(
+            ImportResult.Imported(MediaKind.IMAGE, null, OriginalState.Offered),
+            preview = null,
+            onDismiss = {},
+        )
     }
 }
 

@@ -69,7 +69,7 @@ class RoomImportCatalog(
     }
 }
 
-/** Error codes persisted in `import_operations.errorCode` by the importer and the reconciler. */
+/** Error codes persisted in `import_operations.errorCode` by the importer and the reconciler (ADRs 0011, 0012). */
 object ImportErrorCodes {
     val SOURCE_UNREADABLE = ImportErrorCode("SOURCE_UNREADABLE")
     val UNSUPPORTED_TYPE = ImportErrorCode("UNSUPPORTED_TYPE")
@@ -79,4 +79,12 @@ object ImportErrorCodes {
     val INTERNAL_ERROR = ImportErrorCode("INTERNAL_ERROR")
     val CANCELLED = ImportErrorCode("CANCELLED")
     val INTERRUPTED = ImportErrorCode("INTERRUPTED")
+
+    // M7: why the original remains (ORIGINAL_REMAINS) after the item was registered.
+    val ORIGINAL_KEPT = ImportErrorCode("ORIGINAL_KEPT")
+    val DELETE_UNSUPPORTED = ImportErrorCode("DELETE_UNSUPPORTED")
+    val DELETE_DECLINED = ImportErrorCode("DELETE_DECLINED")
+    val DELETE_FAILED = ImportErrorCode("DELETE_FAILED")
+    val DELETE_UNVERIFIED = ImportErrorCode("DELETE_UNVERIFIED")
+    val SOURCE_GONE = ImportErrorCode("SOURCE_GONE")
 }

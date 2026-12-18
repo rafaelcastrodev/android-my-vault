@@ -4,12 +4,13 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M6 concluído (importação de uma mídia). O app cria o Vault no
-primeiro acesso, desbloqueia por PIN ou digital, abre o banco cifrado em
-runtime, bloqueia ao ir para segundo plano, limpa temporários e órfãos após o
-primeiro desbloqueio e importa uma foto ou um vídeo pelo Photo Picker para o
-armazenamento cifrado, sem excluir o original (M7). A galeria ainda não lista
-os itens importados (M9).
+**Estado:** M7 concluído (exclusão autorizada do original, testada também
+pelo Photo Picker real; ADR 0012). O app cria o Vault no primeiro acesso,
+desbloqueia por PIN ou digital, abre o banco cifrado em runtime, bloqueia ao
+ir para segundo plano, limpa temporários e órfãos após o primeiro desbloqueio,
+importa uma foto ou um vídeo pelo Photo Picker para o armazenamento cifrado e,
+depois da validação, oferece excluir o original pelo diálogo do sistema. A
+galeria ainda não lista os itens importados (M9).
 
 ## Requisitos
 
@@ -150,12 +151,36 @@ Detalhes: ADR 0011.
   e cifrada em `thumbs/` (falha não derruba a importação).
 - Progresso, cancelar e diálogo de resultado com prévia decifrada em memória.
   Cada bloqueio cancela a importação; operações pendentes são reconciliadas a
-  cada desbloqueio. O original nunca é excluído neste milestone.
+  cada desbloqueio.
 - Os testes JVM rodam com heap de 256 MiB (`app/build.gradle.kts`), para que a
   importação de 512 MiB prove o streaming. Os instrumentados de importação
   geram as fontes (JPEG, MP4 com `MediaCodec`) em
   `noBackupFilesDir/test-import-*` (apagado ao fim) e usam o Vault real do app
   de teste.
+
+## Exclusão do original
+
+Detalhes: ADR 0012.
+
+- Oferecida no diálogo de resultado ("Excluir original" / "Manter original")
+  só quando a origem vira um item do MediaStore: URI do MediaStore, URI do
+  provedor local do Photo Picker do próprio usuário ou documento SAF de
+  mídia/armazenamento (`MediaStore.getMediaUri`). Picker de nuvem e outros
+  provedores: não excluível (`DELETE_UNSUPPORTED`). Nenhuma permissão nova.
+- Duplicata: só depois de reler e decifrar inteira a cópia existente.
+- A origem é aberta antes de oferecer e no toque; a operação vai para
+  `ORIGINAL_DELETE_REQUESTED` antes do `MediaStore.createDeleteRequest`
+  (permanente). Depois de qualquer resposta, a origem é aberta de novo:
+  `FileNotFoundException` → `COMPLETED`; ainda abre → `ORIGINAL_REMAINS` com
+  `DELETE_DECLINED`/`DELETE_FAILED`; outra falha → `DELETE_UNVERIFIED`.
+- O diálogo do sistema só pausa a activity: o Vault não bloqueia durante a
+  confirmação. Um bloqueio descarta a oferta e respostas atrasadas; o
+  reconciliador fecha a linha no desbloqueio seguinte.
+- As mensagens não alegam exclusão de nuvem, lixeiras, backups ou
+  mensageiros, nem apagamento físico.
+- `OriginalDeletionFlowTest` grava imagens próprias em
+  `Pictures/MyVaultTest/` pelo MediaStore, responde ao diálogo real do sistema
+  por UiAutomation e apaga o que sobrar ao fim.
 
 ## Acesso (PIN, biometria e bloqueio)
 

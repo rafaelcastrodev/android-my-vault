@@ -27,6 +27,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
+/** `file:` sources are not MediaStore items: the deletion is never offered (ADR 0012, D1). */
+private val NOT_DELETABLE = OriginalState.Settled(OriginalOutcome.UNSUPPORTED)
+
 /**
  * A source larger than the app's heap limit is imported through the real
  * container while the Java heap is sampled: the import streams, so the heap
@@ -111,7 +114,7 @@ class LargeImportMemoryTest {
         val growth = peak.get() - baseline
         Log.i(TAG, "size=$size maxHeap=$maxHeap baseline=$baseline peakGrowth=$growth elapsedMs=$elapsedMs")
         // Random bytes after an ftyp box: no frame can be extracted, so no thumbnail (D1).
-        assertEquals(ImportResult.Imported(MediaKind.VIDEO, null), result)
+        assertEquals(ImportResult.Imported(MediaKind.VIDEO, null, NOT_DELETABLE), result)
         assertTrue("heap growth $growth bytes", growth < MAX_HEAP_GROWTH)
 
         val database = checkNotNull(vault.container.session.databaseOrNull()).database

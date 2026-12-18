@@ -1,6 +1,10 @@
 package dev.myvault.feature.gallery
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.IntentSender
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
@@ -9,6 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -36,15 +41,34 @@ object GalleryTags {
 fun GalleryRoute(
     onLock: () -> Unit,
     viewModel: GalleryViewModel = viewModel(),
-    importViewModel: ImportViewModel = viewModel(factory = ImportViewModel.Factory),
+    importViewModel: ImportViewModel<IntentSender> = viewModel(factory = ImportViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val importState by importViewModel.uiState.collectAsState()
+    val deleteRequest by importViewModel.deleteRequest.collectAsState()
     // Photo Picker, one item (ADR 0011): no storage permission; the result is a URI with a temporary grant.
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             importViewModel.onPicked(uri?.toString())
         }
+    // System delete dialog (ADR 0012, D2/D3). It is translucent: the activity only pauses, so the vault
+    // stays unlocked while it is shown. A failed launch comes back as RESULT_CANCELED with an extra.
+    val deleteDialog =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            val notShown =
+                result.data?.hasExtra(ActivityResultContracts.StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION) ==
+                    true
+            importViewModel.onDeleteAnswer(if (notShown) null else result.resultCode == Activity.RESULT_OK)
+        }
+    LaunchedEffect(deleteRequest) {
+        val sender = deleteRequest ?: return@LaunchedEffect
+        importViewModel.onDeleteRequestLaunched()
+        try {
+            deleteDialog.launch(IntentSenderRequest.Builder(sender).build())
+        } catch (_: ActivityNotFoundException) {
+            importViewModel.onDeleteAnswer(null)
+        }
+    }
     GalleryScreen(
         uiState = uiState,
         onLock = onLock,
@@ -60,6 +84,8 @@ fun GalleryRoute(
         state = importState,
         onCancel = importViewModel::cancel,
         onDismissResult = importViewModel::dismissResult,
+        onDeleteOriginal = importViewModel::deleteOriginal,
+        onKeepOriginal = importViewModel::keepOriginal,
     )
 }
 

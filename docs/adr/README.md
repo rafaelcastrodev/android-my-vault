@@ -17,3 +17,4 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0009](0009-pin-biometrics-and-lock.md) | PIN, biometria e bloqueio | Aceita | — |
 | [0010](0010-private-object-storage.md) | Armazenamento privado e gerenciador de objetos cifrados | Aceita | — |
 | [0011](0011-single-media-import.md) | Importação de uma mídia (vertical slice) | Aceita | — |
+| [0012](0012-authorized-original-deletion.md) | Exclusão autorizada do original | Aceita | — |
