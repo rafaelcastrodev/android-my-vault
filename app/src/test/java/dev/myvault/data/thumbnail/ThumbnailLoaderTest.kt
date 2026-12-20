@@ -161,7 +161,9 @@ class ThumbnailLoaderTest {
     @Test
     fun storageErrorIsTransientAndNotRebuilt() {
         val name = fixture.write(ObjectKind.THUMBNAIL, image("nine"))
-        check(fixture.layout.objectFile(ObjectKind.THUMBNAIL, name).setReadable(false))
+        val file = fixture.layout.objectFile(ObjectKind.THUMBNAIL, name)
+        check(file.delete())
+        check(file.mkdir()) // An unreadable object on both Windows and POSIX, without host ACL assumptions.
         assertTrue(failure(ref(name)) is ThumbnailUnavailableException.Transient)
         assertTrue(repairs.isEmpty())
     }

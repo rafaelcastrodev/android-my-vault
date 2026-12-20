@@ -35,6 +35,8 @@ object MediaPageSql {
     const val FOLDER_ASC = COLUMNS + "folderId = :folderId AND " + AFTER
     const val UNFILED_DESC = COLUMNS + "folderId IS NULL AND " + BEFORE
     const val UNFILED_ASC = COLUMNS + "folderId IS NULL AND " + AFTER
+    const val PHOTO_DESC = COLUMNS + "mediaKind = 'IMAGE' AND " + BEFORE
+    const val PHOTO_ASC = COLUMNS + "mediaKind = 'IMAGE' AND " + AFTER
 }
 
 /**
@@ -48,6 +50,20 @@ interface MediaItemDao {
 
     @Query("SELECT * FROM media_items WHERE id = :id")
     suspend fun get(id: String): MediaItemEntity?
+
+    @Query(MediaPageSql.PHOTO_DESC)
+    suspend fun photoDesc(
+        sortDate: Instant,
+        id: String,
+        limit: Int = 1,
+    ): List<MediaItemEntity>
+
+    @Query(MediaPageSql.PHOTO_ASC)
+    suspend fun photoAsc(
+        sortDate: Instant,
+        id: String,
+        limit: Int = 1,
+    ): List<MediaItemEntity>
 
     /** The item whose plaintext has this SHA-256 (unique index, schema v2). */
     @Query("SELECT * FROM media_items WHERE contentSha256 = :sha256")

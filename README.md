@@ -4,8 +4,9 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M9 concluído (galeria unificada e paginação, com teste manual
-pelo Photo Picker aprovado no aparelho; ADR 0014).
+**Estado:** M10 concluído (visualizador de imagens; ADR 0015).
+M9 concluído com teste manual pelo Photo Picker aprovado no aparelho
+(ADR 0014).
 O app cria o Vault no primeiro acesso, desbloqueia por PIN ou digital, abre o
 banco cifrado em runtime, bloqueia ao ir para segundo plano, limpa
 temporários e órfãos após o primeiro desbloqueio, importa uma foto ou um
@@ -14,8 +15,8 @@ original pelo diálogo do sistema depois da validação e lista fotos e vídeos
 juntos numa grade paginada por data, com cabeçalho por mês, selo de vídeo e
 miniaturas decifradas em memória pelo carregador de imagens do app
 (regeneradas a partir da cópia cifrada quando faltam ou estão corrompidas).
-Tocar numa miniatura ainda não abre nada (visualizador no M10, player no
-M11).
+Tocar numa foto abre o visualizador em tela cheia (M10, ADR 0015). Vídeos
+continuam sem ação até o player do M11.
 
 ## Requisitos
 
@@ -47,6 +48,21 @@ Relatórios: `app/build/reports/` (lint, `manifest-privacy/`) e
 
 Use o `adb` do SDK (`$ANDROID_HOME/platform-tools/adb`); misturar versões do
 `adb` derruba o servidor.
+
+No Windows, use `.\gradlew.bat` no PowerShell e o
+`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`. Ambiente do M10:
+Microsoft OpenJDK 21.0.13.1, plataforma Android 37.2, Build Tools 36.1.0
+(o AGP também instalou seu padrão 36.0.0). `local.properties`, ignorado pelo
+Git, usa `sdk.dir=C\:/Users/<user>/AppData/Local/Android/Sdk`. Se a sessão
+herdou `JAVA_HOME` antigo, leia `[Environment]::GetEnvironmentVariable('JAVA_HOME','User')`
+e ajuste somente o processo.
+
+Os testes JVM comparam caminhos de forma independente do separador do SO
+e simulam falhas de leitura por diretório no lugar de objeto (sem depender
+de `File.setReadable`, não portável para Windows). O teste existente de
+links simbólicos exige o privilégio correspondente no Windows; na validação
+do M10, a suíte JVM foi executada em PowerShell elevado, autorizado pelo
+usuário. O teste permanece ativo, sem exclusão ou supressão.
 
 Os testes instrumentados do banco usam SQLCipher real com chaves aleatórias
 descartáveis, em `noBackupFilesDir/test-db-*` (apagado ao fim de cada teste).
@@ -212,6 +228,36 @@ Detalhes e medições: ADR 0014.
   metadados (`noBackupFilesDir/test-db-*`); `GalleryGridTest` e
   `GalleryImportFlowTest` usam o Vault real do app de teste (`VaultTestRule`),
   o primeiro com um `ImageLoader` de teste.
+
+## Visualizador de imagens
+
+Detalhes e resultados: ADR 0015.
+
+- Foto da grade → rota somente em memória, sem barra/rail de navegação.
+  A ordem da galeria é capturada no toque; anterior/próxima consultam uma
+  foto por keyset `(sortDate, id)`, filtrando `IMAGE` no banco e pulando vídeos.
+- `ImageDecoder` sobre a fonte proxy reutilizada do M8 (`ChannelImageSource`),
+  em IO, com EXIF aplicado pela plataforma. Sem arquivo decifrado nem array
+  com o arquivo comprimido inteiro. GIF/WebP animados são apresentados como
+  imagem estática; os formatos disponíveis dependem do Android no aparelho.
+- Bitmap de software ARGB_8888/sRGB limitado a `min(10% da classe de memória,
+  32 MiB)`, lado máximo de 4096 px e alocação real conferida. **Fotos maiores
+  são reduzidas: o zoom amplia esse bitmap e não recupera todo o detalhe
+  original.** O orçamento não inclui toda a memória transitória do decoder/GPU.
+- Pinça entre 1× e 5× e pan limitado à foto encaixada. No encaixe inicial,
+  swipe horizontal troca de foto; com zoom ou multitoque, faz pan/zoom.
+  Botões anterior/próxima/fechar/bloquear e ações acessíveis de ampliar e
+  restaurar encaixe. Troca de foto e mudança do tamanho da janela restauram
+  o encaixe; a foto e a sessão sobrevivem à rotação.
+- Apenas a foto atual, sem cache completo nem prefetch. A tela retira a
+  imagem anterior antes do próximo decode; um mutex serializa decodificações.
+  Sair ou bloquear cancela pedidos, fecha canais e descarta resultados de
+  outra geração. Bitmaps ainda não publicados podem ser reciclados; os que
+  chegaram à renderização são liberados por remoção das referências/GC.
+- Carregamento e erro genérico com nova tentativa, sem detalhes privados.
+  Um item indisponível não impede fechar ou navegar para seus vizinhos.
+  Nada privado em `Bundle`, `SavedStateHandle` ou `rememberSaveable`; a chave
+  da entrada Navigation 3 é fixa, sem ID da foto.
 
 ## Exclusão do original
 

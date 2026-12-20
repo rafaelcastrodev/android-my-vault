@@ -16,6 +16,12 @@ interface MediaRepository {
 
     suspend fun get(id: String): MediaItem?
 
+    /** One adjacent photo, filtering IMAGE in the database before LIMIT (ADR 0015 D4). */
+    suspend fun photoNeighbor(
+        order: SortOrder,
+        after: MediaCursor,
+    ): MediaItem?
+
     /** The item whose plaintext has this SHA-256, if any (deduplication, ADR 0011 D5). */
     suspend fun findByContentSha256(sha256: ByteArray): MediaItem?
 

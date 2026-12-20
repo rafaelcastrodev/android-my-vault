@@ -1,7 +1,9 @@
 package dev.myvault.app
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.IntentSender
+import android.graphics.Bitmap
 import android.os.storage.StorageManager
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -39,6 +41,10 @@ import dev.myvault.data.thumbnail.EncryptedThumbnailRenderer
 import dev.myvault.data.thumbnail.ThumbnailLoader
 import dev.myvault.data.thumbnail.ThumbnailRepair
 import dev.myvault.data.thumbnail.VaultImageLoader
+import dev.myvault.data.viewer.BitmapPhotoDecoder
+import dev.myvault.data.viewer.PhotoBudget
+import dev.myvault.data.viewer.PhotoViewer
+import dev.myvault.data.viewer.SessionPhotoViewer
 import dev.myvault.feature.gallery.GalleryOrderStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -134,6 +140,18 @@ class AppContainer(
 
     /** Gallery order, in memory for the life of the process (ADR 0014, D5). */
     val galleryOrder = GalleryOrderStore()
+
+    /** Full photos have their own owner and serialized decoder; never enter the thumbnail cache. */
+    val photos: PhotoViewer<Bitmap> =
+        SessionPhotoViewer(
+            session,
+            { RoomMediaRepository(it.database) },
+            objectStore,
+            BitmapPhotoDecoder(
+                appContext.getSystemService(StorageManager::class.java),
+                PhotoBudget(appContext.getSystemService(ActivityManager::class.java).memoryClass),
+            ),
+        )
 
     /** Unfinished import operations are reconciled at every unlock (ADR 0011 D4, ADR 0012 D5). */
     val importReconciliation =

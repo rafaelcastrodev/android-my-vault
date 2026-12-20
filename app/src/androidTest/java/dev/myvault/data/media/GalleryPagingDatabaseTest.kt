@@ -141,6 +141,8 @@ class GalleryPagingDatabaseTest {
                 mapOf(
                     MediaPageSql.ALL_DESC to "index_media_items_sortDate_id ((sortDate,id)<(?,?))",
                     MediaPageSql.ALL_ASC to "index_media_items_sortDate_id ((sortDate,id)>(?,?))",
+                    MediaPageSql.PHOTO_DESC to "index_media_items_sortDate_id ((sortDate,id)<(?,?))",
+                    MediaPageSql.PHOTO_ASC to "index_media_items_sortDate_id ((sortDate,id)>(?,?))",
                     MediaPageSql.UNFILED_DESC to
                         "index_media_items_folderId_sortDate_id (folderId=? AND (sortDate,id)<(?,?))",
                     MediaPageSql.UNFILED_ASC to
@@ -155,6 +157,37 @@ class GalleryPagingDatabaseTest {
                 Log.i(TAG, "plan: $plan")
                 assertEquals(sql, listOf("SEARCH media_items USING INDEX $expected"), plan)
             }
+        }
+
+    @Test
+    fun photoNeighborsSkipVideosInBothOrdersAndHandleTiesAndMissingAnchors() =
+        runBlocking {
+            val repository = RoomMediaRepository(database)
+            val sql = "SELECT id, sortDate FROM media_items WHERE mediaKind = 'IMAGE' " + "ORDER BY sortDate, id"
+            val photos =
+                database.useReaderConnection { connection ->
+                    connection.usePrepared(sql) {
+                        buildList {
+                            while (it.step()) {
+                                add(MediaCursor(Instant.ofEpochMilli(it.getLong(1)), it.getText(0)))
+                            }
+                        }
+                    }
+                }
+
+            suspend fun adjacent(
+                order: SortOrder,
+                cursor: MediaCursor,
+            ) = repository.photoNeighbor(order, cursor)?.id
+            for (index in listOf(0, 1, 399, 4000, photos.lastIndex)) {
+                val anchor = photos[index]
+                assertEquals(photos.getOrNull(index + 1)?.id, adjacent(SortOrder.OLDEST_FIRST, anchor))
+                assertEquals(photos.getOrNull(index - 1)?.id, adjacent(SortOrder.NEWEST_FIRST, anchor))
+            }
+            val removed = photos[399]
+            repository.remove(removed.id)
+            assertEquals(photos[400].id, adjacent(SortOrder.OLDEST_FIRST, removed))
+            assertEquals(photos[398].id, adjacent(SortOrder.NEWEST_FIRST, removed))
         }
 
     @Test

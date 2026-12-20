@@ -4,6 +4,8 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import dev.myvault.R
 import dev.myvault.core.designsystem.component.VaultIcons
+import dev.myvault.data.viewer.PhotoRef
+import dev.myvault.domain.model.SortOrder
 
 /**
  * Routes reachable while the vault is unlocked. The lock screen is not a route: it is a
@@ -18,6 +20,13 @@ sealed interface VaultRoute {
     data object Folders : VaultRoute
 
     data object Settings : VaultRoute
+
+    class Viewer(
+        val initial: PhotoRef,
+        val order: SortOrder,
+    ) : VaultRoute {
+        override fun toString(): String = "Viewer"
+    }
 }
 
 /** Destinations shown in the navigation bar/rail, in display order. */

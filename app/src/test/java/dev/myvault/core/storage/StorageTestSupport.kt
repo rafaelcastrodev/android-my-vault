@@ -37,6 +37,6 @@ val FakeClassifier = StorageErrorClassifier { error -> error is FakeOutOfSpace |
 fun File.relativeFiles(): List<String> =
     walkTopDown()
         .filter { it.isFile }
-        .map { it.relativeTo(this).path }
+        .map { it.relativeTo(this).invariantSeparatorsPath }
         .sorted()
         .toList()

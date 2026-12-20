@@ -1,26 +1,17 @@
 package dev.myvault.data.thumbnail
 
-import android.content.res.AssetFileDescriptor
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.ParcelFileDescriptor
-import android.os.ProxyFileDescriptorCallback
 import android.os.storage.StorageManager
-import android.system.ErrnoException
-import android.system.OsConstants
 import androidx.annotation.WorkerThread
+import dev.myvault.core.storage.ChannelImageSource
 import dev.myvault.data.media.AndroidThumbnailGenerator
 import dev.myvault.data.media.ThumbnailBitmaps
 import dev.myvault.domain.model.MediaKind
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.SeekableByteChannel
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * Makes a thumbnail (WebP bytes) from the decrypted plaintext of a vault
@@ -69,31 +60,17 @@ class EncryptedThumbnailRenderer(
 
     /** Visible for the platform validation test (D7). */
     @WorkerThread
-    internal fun decodeImage(plaintext: SeekableByteChannel): Bitmap {
-        val size = plaintext.size()
-        val thread = HandlerThread(PROXY_THREAD).apply { start() }
-        val callback = ChannelProxyCallback(plaintext, size)
-        var opened = false
-        try {
-            // The decoder owns the descriptor and closes it when done, which releases the callback.
-            val source =
-                ImageDecoder.createSource {
-                    val descriptor =
-                        storageManager.openProxyFileDescriptor(
-                            ParcelFileDescriptor.MODE_READ_ONLY,
-                            callback,
-                            Handler(thread.looper),
-                        )
-                    opened = true
-                    AssetFileDescriptor(descriptor, 0, size)
-                }
-            return ThumbnailBitmaps.decodeImage(source, targetPx)
-        } finally {
-            // The release arrives on the handler thread; the decoder may also fail before opening.
-            if (opened) callback.awaitRelease()
-            thread.quitSafely()
+    internal fun decodeImage(plaintext: SeekableByteChannel): Bitmap =
+        ChannelImageSource(storageManager, plaintext).use { proxy ->
+            val bitmap = ThumbnailBitmaps.decodeImage(proxy.source, targetPx)
+            try {
+                proxy.checkReads()
+                bitmap
+            } catch (error: Throwable) {
+                bitmap.recycle()
+                throw error
+            }
         }
-    }
 
     @WorkerThread
     internal fun extractFrame(plaintext: SeekableByteChannel): Bitmap? =
@@ -101,38 +78,6 @@ class EncryptedThumbnailRenderer(
             retriever.setDataSource(ChannelMediaDataSource(plaintext))
             ThumbnailBitmaps.extractFrame(retriever, targetPx)
         }
-
-    /**
-     * Serves reads of the proxy descriptor from [channel] on the handler
-     * thread. Errors become `EIO`: the decoder fails, nothing is logged.
-     */
-    private class ChannelProxyCallback(
-        private val channel: SeekableByteChannel,
-        private val size: Long,
-    ) : ProxyFileDescriptorCallback() {
-        private val released = CountDownLatch(1)
-
-        override fun onGetSize(): Long = size
-
-        override fun onRead(
-            offset: Long,
-            size: Int,
-            data: ByteArray,
-        ): Int =
-            try {
-                readAt(channel, offset, ByteBuffer.wrap(data, 0, size))
-            } catch (_: IOException) {
-                throw ErrnoException(OP_READ, OsConstants.EIO)
-            }
-
-        override fun onRelease() {
-            released.countDown()
-        }
-
-        fun awaitRelease() {
-            released.await(RELEASE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        }
-    }
 
     private class ChannelMediaDataSource(
         private val channel: SeekableByteChannel,
@@ -160,10 +105,7 @@ class EncryptedThumbnailRenderer(
     }
 
     private companion object {
-        const val PROXY_THREAD = "vault-thumbnail-proxy"
-        const val OP_READ = "read"
         const val END_OF_STREAM = -1
-        const val RELEASE_TIMEOUT_MS = 2_000L
 
         /** Fills [target] from [offset] until it is full or the plaintext ends; returns the bytes read. */
         fun readAt(
