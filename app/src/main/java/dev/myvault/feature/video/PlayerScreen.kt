@@ -4,6 +4,7 @@ import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,17 +85,18 @@ fun PlayerRoute(
                 },
         )
     val state by model.state.collectAsState()
-    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var chrome by rememberSaveable(stateSaver = PlayerChrome.Saver) { mutableStateOf(PlayerChrome()) }
     BackHandler {
         model.close()
         onClose()
     }
     MediaVolumeKeys()
-    SystemBars(hidden = fullscreen)
+    SystemBars(hidden = chrome.fullscreen)
     PlayerScreen(
         state = state,
-        fullscreen = fullscreen,
-        onToggleFullscreen = { fullscreen = !fullscreen },
+        chrome = chrome,
+        onToggleFullscreen = { chrome = chrome.toggleFullscreen() },
+        onTapVideo = { chrome = chrome.tapVideo() },
         onRetry = model::retry,
         onClose = {
             model.close()
@@ -110,8 +112,9 @@ fun PlayerRoute(
 @Composable
 fun PlayerScreen(
     state: PlayerState<Player>,
-    fullscreen: Boolean,
+    chrome: PlayerChrome,
     onToggleFullscreen: () -> Unit,
+    onTapVideo: () -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit,
     onLock: () -> Unit,
@@ -123,21 +126,11 @@ fun PlayerScreen(
             .testTag(PlayerTags.SCREEN),
     ) {
         val player = state.player
-        if (player != null && state.failure == null) VideoContent(player)
+        val playable = player != null && state.failure == null
+        val overlay = chrome.overlayVisible(playable)
+        if (playable) VideoContent(player, chrome, onTapVideo)
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose, modifier = Modifier.testTag(PlayerTags.CLOSE)) {
-                    Icon(
-                        painter = painterResource(VaultIcons.Close),
-                        contentDescription = stringResource(R.string.player_close),
-                        tint = Color.White,
-                    )
-                }
-                Box(Modifier.weight(1f))
-                TextButton(onClick = onLock, modifier = Modifier.testTag(PlayerTags.LOCK)) {
-                    Text(stringResource(R.string.action_lock))
-                }
-            }
+            if (overlay) TopActions(onClose, onLock)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     state.failure == VideoFailure.UNSUPPORTED -> {
@@ -168,23 +161,59 @@ fun PlayerScreen(
                     }
                 }
             }
-            if (player != null && state.failure == null) {
-                PlayerControls(player, fullscreen, onToggleFullscreen)
-            }
+            if (playable && overlay) PlayerControls(player, chrome.fullscreen, onToggleFullscreen)
         }
     }
 }
 
 @Composable
-private fun VideoContent(player: Player) {
+private fun TopActions(
+    onClose: () -> Unit,
+    onLock: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onClose, modifier = Modifier.testTag(PlayerTags.CLOSE)) {
+            Icon(
+                painter = painterResource(VaultIcons.Close),
+                contentDescription = stringResource(R.string.player_close),
+                tint = Color.White,
+            )
+        }
+        Box(Modifier.weight(1f))
+        TextButton(onClick = onLock, modifier = Modifier.testTag(PlayerTags.LOCK)) {
+            Text(stringResource(R.string.action_lock))
+        }
+    }
+}
+
+/** In full screen a tap on the video (or the accessibility click) shows or hides the overlay. */
+@Composable
+private fun VideoContent(
+    player: Player,
+    chrome: PlayerChrome,
+    onTap: () -> Unit,
+) {
     val description = stringResource(R.string.player_video)
+    val tapLabel =
+        stringResource(if (chrome.overlayShown) R.string.player_hide_controls else R.string.player_show_controls)
     KeepScreenOnWhilePlaying(player)
     VideoFrame(
         player = player,
         modifier =
             Modifier
                 .fillMaxSize()
-                .testTag(PlayerTags.SURFACE)
+                .then(
+                    if (chrome.fullscreen) {
+                        Modifier.clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClickLabel = tapLabel,
+                            onClick = onTap,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ).testTag(PlayerTags.SURFACE)
                 .semantics { contentDescription = description },
     )
 }

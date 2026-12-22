@@ -154,6 +154,8 @@
   <string name="player_unmute">Ativar som</string>
   <string name="player_fullscreen_enter">Tela cheia</string>
   <string name="player_fullscreen_exit">Sair da tela cheia</string>
+  <string name="player_show_controls">Mostrar controles</string>
+  <string name="player_hide_controls">Ocultar controles</string>
   <string name="player_seek">Posição do vídeo</string>
   <string name="player_position_state">%1$s de %2$s</string>
   <string name="player_buffering">Carregando vídeo</string>

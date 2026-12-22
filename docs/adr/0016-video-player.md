@@ -181,9 +181,13 @@ uma rota de tela cheia aberta é ignorado. Sem barra/rail.
 - Enquanto a rota está na tela, `volumeControlStream = STREAM_MUSIC`
   (teclas de volume no canal de mídia); ao sair, o valor anterior volta.
   Tela cheia esconde as barras do sistema
-  (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`) e as mostra de novo ao alternar
-  ou sair. O estado de tela cheia (booleano, sem dado privado) sobrevive à
-  rotação.
+  (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`) e a sobreposição do app
+  (fechar/bloquear e controles); um toque no vídeo mostra ou esconde a
+  sobreposição sem sair da tela cheia (ação acessível "Mostrar/Ocultar
+  controles"). Sair da tela cheia mostra as barras e a sobreposição.
+  Carregamento e falhas sempre mostram a sobreposição, para fechar o player.
+  O estado (`PlayerChrome`: dois booleanos, sem dado privado) sobrevive à
+  rotação. Correção pós-teste manual; ver "Correções após o teste manual".
 - `@OptIn(UnstableApi::class)` (androidx.annotation) nas classes e funções
   que usam a API instável; lint continua com `UnsafeOptInUsageError`
   ativo.
@@ -222,10 +226,11 @@ Aparelho (moto g86, Android 17, usuário 0), com MP4 gerado por
   eventos de transferência, fora do intervalo, sessão bloqueada) e política
   de nova tentativa com `LoadErrorInfo` real.
 - `PlayerFlowTest`: galeria → player; controles (pausar, silenciar, tela
-  cheia com barras escondidas e restauradas), `keepScreenOn` só durante a
+  cheia com barras e sobreposição escondidas, toque mostra/esconde,
+  restauradas ao sair), `keepScreenOn` só durante a
   reprodução, teclas de volume no canal de mídia; voltar libera o player e
-  restaura o canal de volume; rotação mantém o mesmo player e a posição,
-  sem o ID no `Bundle`; bloquear pelo botão e pelo sistema libera o player;
+  restaura o canal de volume; rotação mantém o mesmo player, a posição e
+  a tela cheia com a sobreposição escondida, sem o ID no `Bundle`; bloquear pelo botão e pelo sistema libera o player;
   vídeo corrompido e vídeo sem faixa suportada mostram as mensagens
   genéricas e podem ser fechados.
 - `SecurityPostureTest`: `ACCESS_NETWORK_STATE` e `WAKE_LOCK` não pedidas e
@@ -256,6 +261,27 @@ Aparelho (moto g86, Android 17, usuário 0), com MP4 gerado por
   passou.
 - Esquema do banco v2 inalterado; nenhuma migração.
 
+### Correções após o teste manual (2026-12-22)
+
+1. **Tela cheia não escondia a interface.** Ao tocar em "Tela cheia"
+   durante o vídeo, só as barras do sistema sumiam; a linha
+   fechar/bloquear e os controles continuavam na tela. Causa: o booleano de
+   tela cheia alimentava apenas `SystemBars` e o ícone do botão; a
+   sobreposição era sempre composta. Correção: `PlayerChrome` (tela cheia e
+   sobreposição visível) substitui o booleano; entrar em tela cheia esconde
+   a sobreposição, o toque no vídeo a alterna, sair a restaura. Nenhuma
+   decisão D1–D4 mudou; voltar continua fechando o player.
+   - Testes: `PlayerChromeTest` (JVM, 5); `PlayerFlowTest` ajustado. Com o
+     `PlayerScreen` anterior, `controlsWorkAndBackReleasesThePlayer` e
+     `rotationKeepsThePlayerWithoutSavingTheIdAndLockReleasesIt` falharam
+     esperando a sobreposição sumir; com a correção, os 5 testes passaram.
+   - Resultados: `./gradlew spotlessCheck check assembleRelease` com
+     sucesso; JVM 457 testes, zero falhas; `connectedDebugAndroidTest`
+     (moto g86, usuário 0) 138 testes, zero falhas, quatro benchmarks
+     opt-in pulados. Manifestos mesclados debug e release só com
+     `USE_BIOMETRIC` e a permissão de assinatura. Vetores dourados
+     `v1-keyset.bin` e `v1-object.bin` iguais ao commit `98a635d`.
+
 ## Riscos e limitações
 
 - Buffers do ExoPlayer, dos extractors e do decoder contêm texto claro em
@@ -268,8 +294,10 @@ Aparelho (moto g86, Android 17, usuário 0), com MP4 gerado por
   `VIDEO` é tratado como "não suportado".
 - O `DefaultBandwidthMeter` continua registrando o observador de rede;
   sem a permissão, ele captura o `SecurityException` e não lê nada.
-- Sem anterior/próxima, sem velocidade, sem legenda, sem miniatura no seek
-  e sem esconder os controles automaticamente.
+- Sem anterior/próxima, sem velocidade, sem legenda e sem miniatura no
+  seek. Fora da tela cheia os controles ficam sempre visíveis; em tela
+  cheia, a sobreposição só aparece e some pelo toque (sem ocultação por
+  tempo).
 - Instalação neste aparelho: havia um `dev.myvault` assinado com a chave
   debug do Windows (M10) no perfil de trabalho (usuário 11), inacessível ao
   `adb shell`; nenhum build desta máquina instalava no usuário 0. O usuário

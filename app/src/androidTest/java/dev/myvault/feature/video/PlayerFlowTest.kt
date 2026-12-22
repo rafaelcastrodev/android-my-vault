@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Parcel
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -103,6 +104,32 @@ class PlayerFlowTest {
         return visible
     }
 
+    private val overlayTags =
+        listOf(
+            PlayerTags.CLOSE,
+            PlayerTags.LOCK,
+            PlayerTags.PLAY_PAUSE,
+            PlayerTags.MUTE,
+            PlayerTags.SEEK,
+            PlayerTags.POSITION,
+            PlayerTags.FULLSCREEN,
+        )
+
+    private fun overlayShown(): Boolean =
+        overlayTags.all {
+            compose.onAllNodes(hasTestTag(it)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+    private fun overlayHidden(): Boolean =
+        overlayTags.all {
+            compose.onAllNodes(hasTestTag(it)).fetchSemanticsNodes().isEmpty()
+        }
+
+    private fun tapLabel(): String? {
+        val config = compose.onNodeWithTag(PlayerTags.SURFACE).fetchSemanticsNode().config
+        return if (SemanticsActions.OnClick in config) config[SemanticsActions.OnClick].label else null
+    }
+
     @Test fun controlsWorkAndBackReleasesThePlayer() {
         val id = seed()
         open(id)
@@ -135,13 +162,35 @@ class PlayerFlowTest {
         waitForLabel(PlayerTags.MUTE, "Silenciar")
 
         assertTrue(statusBarsVisible())
+        assertTrue(label(PlayerTags.SEEK).contains("Posição do vídeo"))
+        // Windowed: the video is not a tap target.
+        assertEquals(null, tapLabel())
+
+        // Full screen hides the system bars and the whole overlay; the video stays.
         compose.onNodeWithTag(PlayerTags.FULLSCREEN).performClick()
-        waitForLabel(PlayerTags.FULLSCREEN, "Sair da tela cheia")
         compose.waitUntil(5_000) { !statusBarsVisible() }
+        compose.waitUntil(5_000) { overlayHidden() }
+        compose.onNodeWithTag(PlayerTags.SURFACE).assertExists()
+        assertEquals("Mostrar controles", tapLabel())
+
+        // A tap shows the overlay without leaving full screen; another hides it.
+        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
+        compose.waitUntil(5_000) { overlayShown() }
+        waitForLabel(PlayerTags.FULLSCREEN, "Sair da tela cheia")
+        assertEquals("Ocultar controles", tapLabel())
+        assertFalse(statusBarsVisible())
+        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
+        compose.waitUntil(5_000) { overlayHidden() }
+
+        // Leaving full screen restores the bars and the overlay.
+        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
+        compose.waitUntil(5_000) { overlayShown() }
         compose.onNodeWithTag(PlayerTags.FULLSCREEN).performClick()
         compose.waitUntil(5_000) { statusBarsVisible() }
+        waitForLabel(PlayerTags.FULLSCREEN, "Tela cheia")
+        assertTrue(overlayShown())
+        assertEquals(null, tapLabel())
 
-        assertTrue(label(PlayerTags.SEEK).contains("Posição do vídeo"))
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForTag(GalleryTags.GRID)
         compose.onNodeWithTag(PlayerTags.SCREEN).assertDoesNotExist()
@@ -155,9 +204,14 @@ class PlayerFlowTest {
         open(id)
         compose.waitForTag(PlayerTags.SURFACE, 20_000)
         compose.onNodeWithTag(PlayerTags.FULLSCREEN).performClick()
+        compose.waitUntil(5_000) { overlayHidden() }
+        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
+        compose.waitUntil(5_000) { overlayShown() }
         compose.waitUntil(10_000) { position() >= "0:02" }
-        // Read before saving state: the test registry ignores the root until it resumes again.
+        // Read and hide the overlay before saving state: the test registry ignores the root until it resumes again.
         val before = position()
+        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
+        compose.waitUntil(5_000) { overlayHidden() }
         val saved = Bundle()
         compose.runOnUiThread {
             InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(compose.activity, saved)
@@ -179,6 +233,11 @@ class PlayerFlowTest {
         compose.waitForTag(PlayerTags.SURFACE, 20_000)
         // Same player: still one, and the position did not restart.
         assertEquals(1, vault.container.videos.activePlayers)
+        // Full screen with the overlay hidden survives rotation.
+        assertTrue(overlayHidden())
+        assertFalse(statusBarsVisible())
+        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
+        compose.waitUntil(5_000) { overlayShown() }
         compose.waitUntil(10_000) { runCatching { position() >= before }.getOrDefault(false) }
         waitForLabel(PlayerTags.FULLSCREEN, "Sair da tela cheia")
         assertEquals(GateState.UNLOCKED, vault.container.vaultAccess.gateState.value)

@@ -41,7 +41,7 @@ do atraso. Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
 |---|---|---|---|
 | `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias": grade paginada (M9, ADR 0014) com cabeçalho por mês, selo de vídeo e ícone de erro; fotos abrem o visualizador, vídeos abrem o player (M11). Barra superior: inverter a ordem e bloquear. FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`), com a prévia pela `VaultThumbnail` (M8, ADR 0013) |
 | `VaultRoute.Viewer(initial, order)` | `ViewerRoute` / `ViewerScreen` | Galeria | Foto em tela cheia, sem barra/rail. Pinça/pan, anterior/próxima somente entre fotos, fechar/bloquear, carregamento/erro/nova tentativa (M10, ADR 0015) |
-| `VaultRoute.Player(video)` | `PlayerRoute` / `PlayerScreen` | Galeria | Um vídeo, sem barra/rail e sem anterior/próxima. Superfície, fechar/bloquear, reproduzir/pausar, seek com posição/duração, silenciar, tela cheia; carregando, "formato não suportado" e "não foi possível ler" (com nova tentativa) (M11, ADR 0016) |
+| `VaultRoute.Player(video)` | `PlayerRoute` / `PlayerScreen` | Galeria | Um vídeo, sem barra/rail e sem anterior/próxima. Superfície, fechar/bloquear, reproduzir/pausar, seek com posição/duração, silenciar, tela cheia (esconde barras e sobreposição; toque no vídeo alterna a sobreposição); carregando, "formato não suportado" e "não foi possível ler" (com nova tentativa) (M11, ADR 0016) |
 | `VaultRoute.Folders` | `FoldersRoute` / `FoldersScreen` | Pastas | Placeholder (M2/M12) |
 | `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | "Bloquear agora" e toggle de biometria (ativar pede PIN atual + digital, numa tela de PIN dentro da rota); troca de PIN e tempo de bloqueio no M14 |
 
@@ -103,12 +103,14 @@ PlayerRoute
 ├── PlayerViewModel (Factory: AppContainer.videos) — dono do ExoPlayer da entrada
 ├── MediaVolumeKeys  — volumeControlStream = STREAM_MUSIC enquanto na tela
 ├── SystemBars       — tela cheia esconde/mostra as barras do sistema
+├── PlayerChrome     — tela cheia + sobreposição visível (salvável, dois booleanos)
 └── PlayerScreen (PlayerTags.SCREEN)
     ├── VideoFrame (PlayerTags.SURFACE): PlayerSurface ajustada + cortina até o 1º quadro;
     │                                    keepScreenOn só enquanto isPlaying
-    ├── topo: fechar (CLOSE), bloquear (LOCK)
+    ├── topo: fechar (CLOSE), bloquear (LOCK) — escondido em tela cheia até um toque no vídeo
     ├── centro: LoadingState | BUFFERING | UNSUPPORTED (EmptyState) | UNREADABLE (ErrorState)
     └── PlayerControls: POSITION, SEEK (Slider), DURATION, PLAY_PAUSE, MUTE, FULLSCREEN
+                        (escondidos em tela cheia até um toque no vídeo)
 ```
 
 Os state holders do `media3-ui-compose` (play/pause, mudo, progresso,
