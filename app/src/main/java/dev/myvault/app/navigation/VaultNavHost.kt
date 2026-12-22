@@ -25,6 +25,7 @@ import coil3.ImageLoader
 import dev.myvault.feature.folders.FoldersRoute
 import dev.myvault.feature.gallery.GalleryRoute
 import dev.myvault.feature.settings.SettingsRoute
+import dev.myvault.feature.video.PlayerRoute
 import dev.myvault.feature.viewer.ViewerRoute
 
 object VaultNavTags {
@@ -47,7 +48,7 @@ fun VaultNavHost(
     NavigationSuiteScaffold(
         modifier = modifier,
         navigationSuiteType =
-            if (backStack.last() is VaultRoute.Viewer) {
+            if (with(VaultNavigator) { backStack.last().isFullScreen }) {
                 NavigationSuiteType.None
             } else {
                 NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfoV2())
@@ -86,12 +87,21 @@ fun VaultNavHost(
             entryProvider =
                 entryProvider<VaultRoute> {
                     entry<VaultRoute.Gallery> {
-                        GalleryRoute(onLock = onLock, imageLoader = imageLoader, onOpenPhoto = navigator::openPhoto)
+                        GalleryRoute(
+                            onLock = onLock,
+                            imageLoader = imageLoader,
+                            onOpenPhoto = navigator::openPhoto,
+                            onOpenVideo = navigator::openVideo,
+                        )
                     }
                     entry<VaultRoute.Folders> { FoldersRoute() }
                     entry<VaultRoute.Settings> { SettingsRoute(onLock = onLock) }
                     entry<VaultRoute.Viewer>(clazzContentKey = { "viewer" }) {
                         ViewerRoute(it.initial, it.order, onClose = { navigator.goBack() }, onLock = onLock)
+                    }
+                    // Fixed key: the video ID never enters Navigation 3's saved-state keys (ADR 0016, D4).
+                    entry<VaultRoute.Player>(clazzContentKey = { "player" }) {
+                        PlayerRoute(it.video, onClose = { navigator.goBack() }, onLock = onLock)
                     }
                 },
         )

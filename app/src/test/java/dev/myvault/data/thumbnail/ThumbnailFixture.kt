@@ -27,10 +27,11 @@ import java.io.File
 /** Real store and cipher in a temporary directory, a real session over the in-memory catalog. */
 class ThumbnailFixture(
     root: File,
+    segmentSize: Int = TEST_SEGMENT_SIZE,
 ) : AutoCloseable {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val data = CatalogData()
-    val keyset: ContentKeyset = ContentKeyset.generate(TEST_SEGMENT_SIZE)
+    val keyset: ContentKeyset = ContentKeyset.generate(segmentSize)
     val cipher = VaultObjectCipher(keyset)
     val layout = VaultStorageLayout(root)
     val store =

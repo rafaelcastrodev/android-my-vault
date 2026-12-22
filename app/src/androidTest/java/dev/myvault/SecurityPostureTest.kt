@@ -45,6 +45,19 @@ class SecurityPostureTest {
         assertTrue(requestedPermissions().none { it in broad })
     }
 
+    /** Declared by media3-common/media3-exoplayer and removed in the app manifest (ADR 0016, D2). */
+    @Test
+    fun media3NetworkAndWakeLockPermissionsAreRemoved() {
+        val requested = requestedPermissions()
+        assertTrue(Manifest.permission.ACCESS_NETWORK_STATE !in requested)
+        assertTrue(Manifest.permission.WAKE_LOCK !in requested)
+        assertEquals(
+            PackageManager.PERMISSION_DENIED,
+            context.checkSelfPermission(Manifest.permission.ACCESS_NETWORK_STATE),
+        )
+        assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.WAKE_LOCK))
+    }
+
     @Test
     fun backupIsDisabled() {
         assertEquals(0, context.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)

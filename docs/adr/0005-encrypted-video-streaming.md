@@ -1,7 +1,8 @@
 # ADR 0005 — Reprodução de vídeo criptografado com seek
 
-**Status:** Proposta — segue a opção A do ADR 0002 (aceito); revisar antes do M11.
-O tamanho de segmento foi decidido no M3 (ADR 0008, D3).
+**Status:** Aceita (M11, 2026-12-22) — opção A, implementada conforme o
+ADR 0016 (decisões D1–D4 aprovadas em 2026-12-22). O tamanho de segmento foi
+decidido no M3 (ADR 0008, D3) e não mudou: o Media3 não exigiu outro.
 
 ## Contexto
 

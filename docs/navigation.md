@@ -1,4 +1,4 @@
-# Navegação e design system (M1, portão no M4, galeria no M9, visualizador no M10)
+# Navegação e design system (M1, portão no M4, galeria no M9, visualizador no M10, player no M11)
 
 ## Estrutura
 
@@ -39,8 +39,9 @@ do atraso. Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
 
 | Rota | Tela | Destino de topo | Observação |
 |---|---|---|---|
-| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias": grade paginada (M9, ADR 0014) com cabeçalho por mês, selo de vídeo e ícone de erro; fotos abrem o visualizador, vídeos continuam sem ação até o M11. Barra superior: inverter a ordem e bloquear. FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`), com a prévia pela `VaultThumbnail` (M8, ADR 0013) |
+| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias": grade paginada (M9, ADR 0014) com cabeçalho por mês, selo de vídeo e ícone de erro; fotos abrem o visualizador, vídeos abrem o player (M11). Barra superior: inverter a ordem e bloquear. FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`), com a prévia pela `VaultThumbnail` (M8, ADR 0013) |
 | `VaultRoute.Viewer(initial, order)` | `ViewerRoute` / `ViewerScreen` | Galeria | Foto em tela cheia, sem barra/rail. Pinça/pan, anterior/próxima somente entre fotos, fechar/bloquear, carregamento/erro/nova tentativa (M10, ADR 0015) |
+| `VaultRoute.Player(video)` | `PlayerRoute` / `PlayerScreen` | Galeria | Um vídeo, sem barra/rail e sem anterior/próxima. Superfície, fechar/bloquear, reproduzir/pausar, seek com posição/duração, silenciar, tela cheia; carregando, "formato não suportado" e "não foi possível ler" (com nova tentativa) (M11, ADR 0016) |
 | `VaultRoute.Folders` | `FoldersRoute` / `FoldersScreen` | Pastas | Placeholder (M2/M12) |
 | `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | "Bloquear agora" e toggle de biometria (ativar pede PIN atual + digital, numa tela de PIN dentro da rota); troca de PIN e tempo de bloqueio no M14 |
 
@@ -59,7 +60,12 @@ Política de pilha (`VaultNavigator`):
   duplica a entrada. Fechar/voltar cancela o trabalho antes da animação de
   saída; bloquear descarta a rota. `clazzContentKey = { "viewer" }` evita
   colocar o ID em chaves do estado salvável do Navigation 3.
-- Rotas futuras (player, pasta aberta) entram como
+- O player entra acima da galeria (`openVideo`) com só o ID do vídeo, em
+  memória (`VideoRef`, `toString` sem dados). Com o visualizador ou o
+  player aberto, novos pedidos de foto/vídeo são ignorados
+  (`isFullScreen`). Fechar/voltar libera o player antes da animação;
+  bloquear descarta a rota. `clazzContentKey = { "player" }`.
+- Rotas futuras (pasta aberta) entram como
   novos `VaultRoute` empilhados acima do destino de topo; o destino de topo
   ativo é o último da pilha que seja de topo (`currentTopLevelOf`).
 
@@ -90,9 +96,28 @@ GalleryRoute
 - Descrição de cada célula: tipo, duração (vídeo) e data/hora completas; o
   selo não é lido separadamente.
 
+## Player (M11, ADR 0016)
+
+```
+PlayerRoute
+├── PlayerViewModel (Factory: AppContainer.videos) — dono do ExoPlayer da entrada
+├── MediaVolumeKeys  — volumeControlStream = STREAM_MUSIC enquanto na tela
+├── SystemBars       — tela cheia esconde/mostra as barras do sistema
+└── PlayerScreen (PlayerTags.SCREEN)
+    ├── VideoFrame (PlayerTags.SURFACE): PlayerSurface ajustada + cortina até o 1º quadro;
+    │                                    keepScreenOn só enquanto isPlaying
+    ├── topo: fechar (CLOSE), bloquear (LOCK)
+    ├── centro: LoadingState | BUFFERING | UNSUPPORTED (EmptyState) | UNREADABLE (ErrorState)
+    └── PlayerControls: POSITION, SEEK (Slider), DURATION, PLAY_PAUSE, MUTE, FULLSCREEN
+```
+
+Os state holders do `media3-ui-compose` (play/pause, mudo, progresso,
+apresentação) são observados por wrappers fixados em
+`Dispatchers.Main.immediate` (`PlayerStates.kt`).
+
 ## Layout adaptativo
 
-O visualizador usa `NavigationSuiteType.None`. `ViewerViewModel`, com
+O visualizador e o player usam `NavigationSuiteType.None`. `ViewerViewModel`, com
 escopo da entrada, guarda somente em memória a foto atual, os dois vizinhos
 e o bitmap. Sobrevive à rotação; o encaixe é recalculado quando muda a
 viewport. `ViewerRoute` espera um frame sem a imagem anterior antes de
@@ -135,6 +160,7 @@ de zoom, com ações acessíveis para ampliar e restaurar encaixe.
 
 Test tags públicas: `StatusStateTags`, `PinInputTags`, `PinEntryTags`,
 `LockScreenTags`, `SetupTags`, `UnrecoverableTags`, `SettingsTags`,
-`VaultNavTags`, `VaultAppTags`, `GalleryTags`, `VaultThumbnailTags`, `ViewerTags`.
+`VaultNavTags`, `VaultAppTags`, `GalleryTags`, `VaultThumbnailTags`, `ViewerTags`,
+`PlayerTags`.
 
 Strings de UI: `res/values/strings.xml` (pt-BR).

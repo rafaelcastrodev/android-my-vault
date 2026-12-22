@@ -4,9 +4,8 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M10 concluído (visualizador de imagens; ADR 0015).
-M9 concluído com teste manual pelo Photo Picker aprovado no aparelho
-(ADR 0014).
+**Estado:** M11 concluído (player de vídeo com streaming criptográfico;
+ADR 0016). M10 concluído (visualizador de imagens; ADR 0015).
 O app cria o Vault no primeiro acesso, desbloqueia por PIN ou digital, abre o
 banco cifrado em runtime, bloqueia ao ir para segundo plano, limpa
 temporários e órfãos após o primeiro desbloqueio, importa uma foto ou um
@@ -15,8 +14,9 @@ original pelo diálogo do sistema depois da validação e lista fotos e vídeos
 juntos numa grade paginada por data, com cabeçalho por mês, selo de vídeo e
 miniaturas decifradas em memória pelo carregador de imagens do app
 (regeneradas a partir da cópia cifrada quando faltam ou estão corrompidas).
-Tocar numa foto abre o visualizador em tela cheia (M10, ADR 0015). Vídeos
-continuam sem ação até o player do M11.
+Tocar numa foto abre o visualizador em tela cheia (M10, ADR 0015); tocar
+num vídeo abre o player, que decifra sob demanda só os segmentos lidos
+(M11, ADR 0016).
 
 ## Requisitos
 
@@ -42,6 +42,7 @@ O Gradle é baixado pelo wrapper (`./gradlew`); checksum fixado em
 | Só a verificação de manifesto | `./gradlew verifyDebugManifestPrivacy verifyReleaseManifestPrivacy` |
 | Medição de `cipher_memory_security` (opt-in, um modo por processo) | ver abaixo |
 | Benchmarks de segmento Tink e PBKDF2 (opt-in) | ver abaixo |
+| Medição do buffer do player (opt-in) | ver abaixo |
 
 Relatórios: `app/build/reports/` (lint, `manifest-privacy/`) e
 `app/build/outputs/androidTest-results/`.
@@ -101,12 +102,28 @@ adb shell am instrument -w \
 adb logcat -d -s VaultKdfBenchmark:I
 ```
 
+D3 do M11 (ADR 0016), buffer do player com vídeo de bitrate alto gerado no
+aparelho (só números no logcat):
+
+```sh
+./gradlew installDebug installDebugAndroidTest
+adb shell am instrument -w \
+  -e class dev.myvault.data.video.VideoBufferBenchmarkTest \
+  -e vaultBenchmark video \
+  [-e vaultBenchmarkWidth 3840 -e vaultBenchmarkHeight 2160 -e vaultBenchmarkMbps 100 \
+   -e vaultBenchmarkSeconds 30 -e vaultBenchmarkTargetMiB 32] \
+  dev.myvault.test/androidx.test.runner.AndroidJUnitRunner
+adb logcat -d -s VaultVideoBenchmark:I
+```
+
 ## Garantias verificadas no build
 
 - O manifesto mesclado não pode conter `INTERNET` nem permissões amplas de
   armazenamento/mídia, e só pode pedir permissões de uma lista fechada
   (`USE_BIOMETRIC` e a permissão de assinatura do androidx.core); o build
-  falha se uma dependência adicionar outra.
+  falha se uma dependência adicionar outra. `ACCESS_NETWORK_STATE` e
+  `WAKE_LOCK`, declaradas pelo Media3, são removidas no manifesto do app
+  (ADR 0016, D2).
 - `allowBackup="false"` e `dataExtractionRules` excluindo backup em nuvem e
   transferência entre aparelhos.
 - Lint e warnings do Kotlin tratados como erro; formatação ktlint obrigatória.
@@ -259,6 +276,39 @@ Detalhes e resultados: ADR 0015.
   Nada privado em `Bundle`, `SavedStateHandle` ou `rememberSaveable`; a chave
   da entrada Navigation 3 é fixa, sem ID da foto.
 
+## Player de vídeo
+
+Detalhes e medições: ADR 0016.
+
+- Vídeo da grade → rota `Player` somente em memória, um vídeo, sem
+  anterior/próxima e sem barra/rail. Chave fixa no Navigation 3; nenhum ID
+  em `Bundle` ou estado salvável; o bloqueio descarta a rota.
+- Media3 1.11.2: `media3-exoplayer` e `media3-ui-compose` (superfície e
+  state holders), com controles próprios em Material 3: reproduzir/pausar,
+  seek com posição/duração, silenciar e tela cheia (esconde as barras do
+  sistema). Teclas de volume no canal de mídia enquanto o player está na
+  tela; tela acesa por `keepScreenOn` só durante a reprodução, sem wake
+  lock.
+- `VaultDataSource` próprio: cada abertura usa um canal seekable novo do
+  `VaultObjectStore` (posição e tamanho do texto claro); o Tink decifra e
+  autentica só os segmentos de 64 KiB lidos. URI opaca `vault://video`,
+  fábrica presa a um item e a uma geração da sessão; cada leitura confere
+  o desbloqueio. Sem `CacheDataSource`/`SimpleCache` e sem arquivo
+  decifrado.
+- Buffer explícito: alvo rígido de 32 MiB, 5–30 s, início/retomada com 1 s.
+  Medido no aparelho até ~117 Mbps (4K) sem travadas.
+- Erros de criptografia, objeto ausente, armazenamento e sessão fechada não
+  são tentados de novo. Mensagens genéricas: "formato não suportado neste
+  aparelho" (decoder/contêiner ou nenhuma faixa de vídeo suportada) e "não
+  foi possível ler o vídeo" (com nova tentativa).
+- Foco de áudio (`USAGE_MEDIA`/`CONTENT_TYPE_MOVIE`), pausa ao desconectar
+  o fone, sem `MediaSession`, notificação ou segundo plano. Log do Media3
+  desligado. O player vive no ViewModel da entrada: sobrevive à rotação e é
+  liberado ao fechar, voltar e bloquear.
+- Os testes instrumentados geram H.264 com `MediaCodec`
+  (`noBackupFilesDir/test-video-*`, `test-player-flow-*`, apagados ao fim)
+  e cifram no Vault real do app de teste.
+
 ## Exclusão do original
 
 Detalhes: ADR 0012.
@@ -332,6 +382,14 @@ mais `app/` (raiz da UI, portão de bloqueio e navegação) e
   M14.
 - [AndroidX Paging](https://developer.android.com/jetpack/androidx/releases/paging)
   3.5.3 (`paging-common`, `paging-compose`): Apache 2.0.
+- [AndroidX Media3](https://developer.android.com/jetpack/androidx/releases/media3)
+  1.11.2 (`media3-exoplayer`, `media3-ui-compose` e as dependências
+  `media3-common`, `-common-ktx`, `-container`, `-database`, `-datasource`,
+  `-decoder`, `-extractor`): Apache 2.0. Exibição dos avisos no app prevista
+  para o M14.
+- [Guava](https://github.com/google/guava) 33.3.1-android, `failureaccess`
+  1.0.2 e `listenablefuture` 9999.0 (trazidos pelo Media3): Apache 2.0
+  (declarado nos POMs). Exibição dos avisos no app prevista para o M14.
 - Ícones: [Material Symbols](https://github.com/google/material-design-icons)
   (Apache 2.0), copiados como vector drawables em `res/drawable/ic_*.xml`.
 

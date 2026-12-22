@@ -12,6 +12,8 @@ object VaultIcons {
 
     @DrawableRes val Backspace = R.drawable.ic_backspace
 
+    @DrawableRes val Close = R.drawable.ic_close
+
     @DrawableRes val Error = R.drawable.ic_error
 
     @DrawableRes val Fingerprint = R.drawable.ic_fingerprint
@@ -20,11 +22,17 @@ object VaultIcons {
 
     @DrawableRes val FolderFilled = R.drawable.ic_folder_filled
 
+    @DrawableRes val Fullscreen = R.drawable.ic_fullscreen
+
+    @DrawableRes val FullscreenExit = R.drawable.ic_fullscreen_exit
+
     @DrawableRes val Gallery = R.drawable.ic_photo_library
 
     @DrawableRes val GalleryFilled = R.drawable.ic_photo_library_filled
 
     @DrawableRes val Lock = R.drawable.ic_lock
+
+    @DrawableRes val PauseFilled = R.drawable.ic_pause_filled
 
     @DrawableRes val PlayFilled = R.drawable.ic_play_filled
 
@@ -33,4 +41,8 @@ object VaultIcons {
     @DrawableRes val SettingsFilled = R.drawable.ic_settings_filled
 
     @DrawableRes val SwapVertical = R.drawable.ic_swap_vert
+
+    @DrawableRes val VolumeOff = R.drawable.ic_volume_off
+
+    @DrawableRes val VolumeUp = R.drawable.ic_volume_up
 }

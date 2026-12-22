@@ -10,7 +10,7 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0002](0002-content-encryption-format.md) | Criptografia e formato dos objetos | Aceita | — |
 | [0003](0003-key-management-pin-biometrics.md) | Hierarquia de chaves, PIN e biometria | Aceita | — |
 | [0004](0004-private-storage-and-metadata.md) | Armazenamento privado e proteção de metadados | Aceita | — |
-| [0005](0005-encrypted-video-streaming.md) | Reprodução de vídeo criptografado com seek | Proposta | M11 |
+| [0005](0005-encrypted-video-streaming.md) | Reprodução de vídeo criptografado com seek | Aceita | — |
 | [0006](0006-navigation-and-lock-gate.md) | Navegação e portão de bloqueio | Aceita | — |
 | [0007](0007-local-database-and-data-model.md) | Banco local: Room 3 + SQLCipher e modelo de dados | Aceita | — |
 | [0008](0008-crypto-vault-and-key-hierarchy.md) | Cofre criptográfico: formato, hierarquia de chaves e slot de PIN | Aceita | — |
@@ -21,3 +21,4 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0013](0013-thumbnails-and-image-loading.md) | Miniaturas e carregamento de imagens | Aceita | — |
 | [0014](0014-unified-gallery-and-paging.md) | Galeria unificada e paginação | Aceita | — |
 | [0015](0015-image-viewer.md) | Visualizador de imagens | Aceita | — |
+| [0016](0016-video-player.md) | Player de vídeo com streaming criptográfico | Aceita | — |

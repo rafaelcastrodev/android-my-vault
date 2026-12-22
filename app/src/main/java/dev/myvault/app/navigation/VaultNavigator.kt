@@ -1,5 +1,6 @@
 package dev.myvault.app.navigation
 
+import dev.myvault.data.video.VideoRef
 import dev.myvault.data.viewer.PhotoRef
 import dev.myvault.domain.model.SortOrder
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +28,14 @@ class VaultNavigator {
         ref: PhotoRef,
         order: SortOrder,
     ) {
-        if (mutableBackStack.value.last() is VaultRoute.Viewer) return
+        if (mutableBackStack.value.last().isFullScreen) return
         mutableBackStack.value = mutableBackStack.value + VaultRoute.Viewer(ref, order)
+    }
+
+    /** The player opens above the gallery; a second request while a full-screen route is open is ignored. */
+    fun openVideo(video: VideoRef) {
+        if (mutableBackStack.value.last().isFullScreen) return
+        mutableBackStack.value = mutableBackStack.value + VaultRoute.Player(video)
     }
 
     fun selectTopLevel(destination: TopLevelDestination) {
@@ -54,6 +61,9 @@ class VaultNavigator {
     }
 
     companion object {
+        /** Routes drawn without the navigation bar/rail. */
+        val VaultRoute.isFullScreen: Boolean get() = this is VaultRoute.Viewer || this is VaultRoute.Player
+
         fun currentTopLevelOf(backStack: List<VaultRoute>): TopLevelDestination =
             backStack.asReversed().firstNotNullOfOrNull(TopLevelDestination::of)
                 ?: TopLevelDestination.START

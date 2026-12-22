@@ -104,6 +104,10 @@ dependencies {
     // Paging without paging-runtime (RecyclerView/LiveData) and without room3-paging (ADR 0014, D1/D2).
     implementation(libs.androidx.paging.common)
     implementation(libs.androidx.paging.compose)
+    // Video: ExoPlayer and the Compose surface/state holders only; no media3-ui (Views), no
+    // media3-ui-compose-material3, no session or network data sources (ADR 0016, D1).
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui.compose)
     ksp(libs.androidx.room3.compiler)
 
     testImplementation(libs.junit)

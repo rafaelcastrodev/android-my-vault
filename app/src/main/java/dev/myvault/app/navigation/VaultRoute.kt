@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import dev.myvault.R
 import dev.myvault.core.designsystem.component.VaultIcons
+import dev.myvault.data.video.VideoRef
 import dev.myvault.data.viewer.PhotoRef
 import dev.myvault.domain.model.SortOrder
 
@@ -26,6 +27,13 @@ sealed interface VaultRoute {
         val order: SortOrder,
     ) : VaultRoute {
         override fun toString(): String = "Viewer"
+    }
+
+    /** One video, opened from the gallery (ADR 0016, D4); no previous/next. */
+    class Player(
+        val video: VideoRef,
+    ) : VaultRoute {
+        override fun toString(): String = "Player"
     }
 }
 

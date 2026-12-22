@@ -145,4 +145,20 @@
   <string name="viewer_reset_zoom">Restaurar encaixe</string>
   <string name="viewer_zoom_in">Ampliar foto</string>
   <string name="viewer_zoom_level">Zoom de %1$d%%</string>
+  <!-- Video player (M11, ADR 0016) -->
+  <string name="player_close">Fechar</string>
+  <string name="player_video">Vídeo do Vault</string>
+  <string name="player_play">Reproduzir</string>
+  <string name="player_pause">Pausar</string>
+  <string name="player_mute">Silenciar</string>
+  <string name="player_unmute">Ativar som</string>
+  <string name="player_fullscreen_enter">Tela cheia</string>
+  <string name="player_fullscreen_exit">Sair da tela cheia</string>
+  <string name="player_seek">Posição do vídeo</string>
+  <string name="player_position_state">%1$s de %2$s</string>
+  <string name="player_buffering">Carregando vídeo</string>
+  <string name="player_unsupported_title">Formato não suportado</string>
+  <string name="player_unsupported_message">Este vídeo usa um formato que não é suportado neste aparelho.</string>
+  <string name="player_unreadable_title">Não foi possível ler o vídeo</string>
+  <string name="player_unreadable_message">O vídeo não pôde ser lido. Tente novamente ou feche o player.</string>
 </resources>

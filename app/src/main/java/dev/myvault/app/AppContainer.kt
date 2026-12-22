@@ -41,6 +41,7 @@ import dev.myvault.data.thumbnail.EncryptedThumbnailRenderer
 import dev.myvault.data.thumbnail.ThumbnailLoader
 import dev.myvault.data.thumbnail.ThumbnailRepair
 import dev.myvault.data.thumbnail.VaultImageLoader
+import dev.myvault.data.video.SessionVideoPlayer
 import dev.myvault.data.viewer.BitmapPhotoDecoder
 import dev.myvault.data.viewer.PhotoBudget
 import dev.myvault.data.viewer.PhotoViewer
@@ -152,6 +153,13 @@ class AppContainer(
                 PhotoBudget(appContext.getSystemService(ActivityManager::class.java).memoryClass),
             ),
         )
+
+    /**
+     * Video players bound to one item and one session generation (ADR 0016); created
+     * eagerly so Media3's logging is off before any player exists.
+     */
+    val videos: SessionVideoPlayer<VaultDatabaseHandle> =
+        SessionVideoPlayer(appContext, session, { RoomMediaRepository(it.database) }, objectStore)
 
     /** Unfinished import operations are reconciled at every unlock (ADR 0011 D4, ADR 0012 D5). */
     val importReconciliation =

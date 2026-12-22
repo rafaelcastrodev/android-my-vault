@@ -869,6 +869,25 @@ Seek funciona corretamente. - Corrupção de bloco é detectada. - Nenhum
 arquivo completo descriptografado é criado. - Memória permanece limitada
 em testes com vídeos grandes.
 
+> **Concluído (ADR 0016, decisões A aprovadas em 2026-12-22; ADR 0005
+> aceito).** Media3 1.11.2 (`media3-exoplayer` e `media3-ui-compose`, sem
+> `media3-ui` nem `media3-ui-compose-material3`) com controles próprios em
+> Material 3: reproduzir/pausar, seek com posição/duração, silenciar e tela
+> cheia. `DataSource` próprio sobre o canal seekable do Tink: canal novo a
+> cada abertura, posição e tamanho do texto claro, URI opaca, fábrica presa
+> a um item e a uma geração, leitura conferindo o desbloqueio; sem cache do
+> Media3 e sem arquivo decifrado. Buffer explícito de 32 MiB (5–30 s,
+> 1 s para iniciar/retomar), medido até ~117 Mbps sem travadas. Erros de
+> criptografia, objeto ausente e sessão fechada não são tentados de novo;
+> mensagens genéricas separam formato não suportado (inclusive sem faixa de
+> vídeo suportada) de vídeo ilegível. `ACCESS_NETWORK_STATE` e `WAKE_LOCK`
+> do Media3 removidas do manifesto; `keepScreenOn` durante a reprodução.
+> Foco de áudio, pausa ao desconectar o fone, sem `MediaSession`,
+> notificação ou segundo plano; log do Media3 desligado. Rota `Player` em
+> memória com um vídeo, aberta pela galeria; player no ViewModel,
+> liberado ao sair, voltar e bloquear. Mover e excluir no player
+> continuam nos M12/M13. Esquema v2 e formato cifrado v1 preservados.
+
 ### M12 --- Pastas e gerenciamento da biblioteca
 
 **Objetivo:** finalizar organização da mídia.
