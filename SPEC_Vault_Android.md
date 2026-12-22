@@ -873,7 +873,8 @@ em testes com vídeos grandes.
 > aceito).** Media3 1.11.2 (`media3-exoplayer` e `media3-ui-compose`, sem
 > `media3-ui` nem `media3-ui-compose-material3`) com controles próprios em
 > Material 3: reproduzir/pausar, seek com posição/duração, silenciar e tela
-> cheia (esconde barras do sistema e controles; toque no vídeo os alterna).
+> cheia (abre em tela cheia; controles somem 2 s após o último toque;
+> toque no centro pausa e mostra controles e barras do sistema).
 > `DataSource` próprio sobre o canal seekable do Tink: canal novo a
 > cada abertura, posição e tamanho do texto claro, URI opaca, fábrica presa
 > a um item e a uma geração, leitura conferindo o desbloqueio; sem cache do

@@ -4,14 +4,18 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Parcel
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.percentOffset
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -95,13 +99,28 @@ class PlayerFlowTest {
         view.keepScreenOn ||
             (view is ViewGroup && (0 until view.childCount).any { anyViewKeepsScreenOn(view.getChildAt(it)) })
 
-    private fun statusBarsVisible(): Boolean {
+    private fun systemBarsVisible(): Boolean {
         var visible = true
         compose.runOnUiThread {
             val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
-            visible = insets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true
+            visible = insets?.let {
+                it.isVisible(WindowInsetsCompat.Type.statusBars()) &&
+                    it.isVisible(WindowInsetsCompat.Type.navigationBars())
+            } ?: true
         }
         return visible
+    }
+
+    private fun systemBarsHidden(): Boolean {
+        var hidden = false
+        compose.runOnUiThread {
+            val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+            hidden = insets?.let {
+                !it.isVisible(WindowInsetsCompat.Type.statusBars()) &&
+                    !it.isVisible(WindowInsetsCompat.Type.navigationBars())
+            } ?: false
+        }
+        return hidden
     }
 
     private val overlayTags =
@@ -130,88 +149,110 @@ class PlayerFlowTest {
         return if (SemanticsActions.OnClick in config) config[SemanticsActions.OnClick].label else null
     }
 
-    @Test fun controlsWorkAndBackReleasesThePlayer() {
+    private fun playing(): Boolean = anyViewKeepsScreenOn(compose.activity.window.decorView)
+
+    /** Left edge, vertical middle: outside the center zone and clear of every control. */
+    private fun tapOutsideCenter() =
+        compose.onNodeWithTag(PlayerTags.SURFACE).performTouchInput {
+            click(percentOffset(0.1f, 0.5f))
+        }
+
+    private fun tapCenter() = compose.onNodeWithTag(PlayerTags.SURFACE).performTouchInput { click(center) }
+
+    /** Waits for the overlay to hide by itself and returns how long it took from [since]. */
+    private fun awaitAutoHide(since: Long): Long {
+        compose.waitUntil(10_000) { overlayHidden() }
+        return SystemClock.uptimeMillis() - since
+    }
+
+    @Test fun opensInFullscreenAndControlsAutoHideWhilePlaying() {
         val id = seed()
         open(id)
         compose.onNodeWithTag(VaultNavTags.item(TopLevelDestination.GALLERY)).assertDoesNotExist()
         compose.waitForTag(PlayerTags.SURFACE, 20_000)
-        waitForLabel(PlayerTags.PLAY_PAUSE, "Pausar")
+        // Full screen from the start, with the controls shown until playback has run for 2 s.
+        compose.waitUntil(5_000) { systemBarsHidden() }
+        compose.waitUntil(10_000) { playing() }
+        val started = SystemClock.uptimeMillis()
         assertEquals(1, vault.container.videos.activePlayers)
         assertEquals(AudioManager.STREAM_MUSIC, compose.activity.volumeControlStream)
-        compose.waitUntil(5_000) { anyViewKeepsScreenOn(compose.activity.window.decorView) }
-        compose.waitUntil(10_000) { position() != "0:00" }
-        assertEquals(
-            "0:12",
-            compose
-                .onNodeWithTag(
-                    PlayerTags.DURATION,
-                ).fetchSemanticsNode()
-                .config[SemanticsProperties.Text]
-                .joinToString(),
-        )
+        val hiddenAfter = awaitAutoHide(started)
+        assertTrue("hid after $hiddenAfter ms", hiddenAfter >= 1_500)
+        assertTrue(systemBarsHidden())
+        assertEquals("Pausar e mostrar controles", tapLabel())
 
-        compose.onNodeWithTag(PlayerTags.PLAY_PAUSE).performClick()
+        // Outside the center, a tap shows the controls in full screen; they hide again after 2 s.
+        tapOutsideCenter()
+        compose.waitUntil(5_000) { overlayShown() }
+        val shown = SystemClock.uptimeMillis()
+        waitForLabel(PlayerTags.FULLSCREEN, "Sair da tela cheia")
+        assertTrue(systemBarsHidden())
+        assertTrue(playing())
+        assertTrue(awaitAutoHide(shown) >= 1_500)
+
+        // Near the center, a tap pauses and shows the controls and the system bars; paused, they stay.
+        tapCenter()
+        compose.waitUntil(5_000) { systemBarsVisible() }
+        compose.waitUntil(5_000) { overlayShown() }
         waitForLabel(PlayerTags.PLAY_PAUSE, "Reproduzir")
-        compose.waitUntil(5_000) { !anyViewKeepsScreenOn(compose.activity.window.decorView) }
-        compose.onNodeWithTag(PlayerTags.PLAY_PAUSE).performClick()
-        waitForLabel(PlayerTags.PLAY_PAUSE, "Pausar")
+        waitForLabel(PlayerTags.FULLSCREEN, "Tela cheia")
+        compose.waitUntil(5_000) { !playing() }
+        Thread.sleep(3_000)
+        assertTrue(overlayShown())
+        assertTrue(systemBarsVisible())
+        // Windowed and paused, the video has no click action.
+        assertEquals(null, tapLabel())
+        tapCenter()
+        assertTrue(overlayShown())
+        assertTrue(systemBarsVisible())
+        val position = position()
 
         compose.onNodeWithTag(PlayerTags.MUTE).performClick()
         waitForLabel(PlayerTags.MUTE, "Ativar som")
         compose.onNodeWithTag(PlayerTags.MUTE).performClick()
         waitForLabel(PlayerTags.MUTE, "Silenciar")
-
-        assertTrue(statusBarsVisible())
         assertTrue(label(PlayerTags.SEEK).contains("Posição do vídeo"))
-        // Windowed: the video is not a tap target.
-        assertEquals(null, tapLabel())
+        assertEquals(position, position())
 
-        // Full screen hides the system bars and the whole overlay; the video stays.
-        compose.onNodeWithTag(PlayerTags.FULLSCREEN).performClick()
-        compose.waitUntil(5_000) { !statusBarsVisible() }
-        compose.waitUntil(5_000) { overlayHidden() }
-        compose.onNodeWithTag(PlayerTags.SURFACE).assertExists()
-        assertEquals("Mostrar controles", tapLabel())
+        // Play returns to full screen and the controls hide again.
+        compose.onNodeWithTag(PlayerTags.PLAY_PAUSE).performClick()
+        val resumed = SystemClock.uptimeMillis()
+        compose.waitUntil(5_000) { systemBarsHidden() }
+        compose.waitUntil(5_000) { playing() }
+        assertTrue(awaitAutoHide(resumed) >= 1_500)
 
-        // A tap shows the overlay without leaving full screen; another hides it.
-        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
-        compose.waitUntil(5_000) { overlayShown() }
-        waitForLabel(PlayerTags.FULLSCREEN, "Sair da tela cheia")
-        assertEquals("Ocultar controles", tapLabel())
-        assertFalse(statusBarsVisible())
-        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
-        compose.waitUntil(5_000) { overlayHidden() }
-
-        // Leaving full screen restores the bars and the overlay.
-        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
+        // The full screen button: leaving keeps the controls while playing; entering hides them at once.
+        tapOutsideCenter()
         compose.waitUntil(5_000) { overlayShown() }
         compose.onNodeWithTag(PlayerTags.FULLSCREEN).performClick()
-        compose.waitUntil(5_000) { statusBarsVisible() }
-        waitForLabel(PlayerTags.FULLSCREEN, "Tela cheia")
+        compose.waitUntil(5_000) { systemBarsVisible() }
+        Thread.sleep(3_000)
         assertTrue(overlayShown())
-        assertEquals(null, tapLabel())
+        assertTrue(playing())
+        compose.onNodeWithTag(PlayerTags.FULLSCREEN).performClick()
+        compose.waitUntil(5_000) { systemBarsHidden() }
+        compose.waitUntil(1_000) { overlayHidden() }
 
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForTag(GalleryTags.GRID)
         compose.onNodeWithTag(PlayerTags.SCREEN).assertDoesNotExist()
         assertEquals(0, vault.container.videos.activePlayers)
         assertEquals(AudioManager.USE_DEFAULT_STREAM_TYPE, compose.activity.volumeControlStream)
-        assertFalse(anyViewKeepsScreenOn(compose.activity.window.decorView))
+        assertFalse(playing())
+        compose.waitUntil(5_000) { systemBarsVisible() }
     }
 
     @Test fun rotationKeepsThePlayerWithoutSavingTheIdAndLockReleasesIt() {
         val id = seed(seconds = 20)
         open(id)
         compose.waitForTag(PlayerTags.SURFACE, 20_000)
-        compose.onNodeWithTag(PlayerTags.FULLSCREEN).performClick()
-        compose.waitUntil(5_000) { overlayHidden() }
-        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
+        compose.waitUntil(10_000) { playing() }
+        awaitAutoHide(SystemClock.uptimeMillis())
+        tapOutsideCenter()
         compose.waitUntil(5_000) { overlayShown() }
-        compose.waitUntil(10_000) { position() >= "0:02" }
-        // Read and hide the overlay before saving state: the test registry ignores the root until it resumes again.
         val before = position()
-        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
-        compose.waitUntil(5_000) { overlayHidden() }
+        // Hidden again before saving state: the test registry ignores the root until it resumes again.
+        awaitAutoHide(SystemClock.uptimeMillis())
         val saved = Bundle()
         compose.runOnUiThread {
             InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(compose.activity, saved)
@@ -231,15 +272,14 @@ class PlayerFlowTest {
                 android.content.res.Configuration.ORIENTATION_LANDSCAPE
         }
         compose.waitForTag(PlayerTags.SURFACE, 20_000)
-        // Same player: still one, and the position did not restart.
+        // Same player: still one, still in full screen with the controls hidden.
         assertEquals(1, vault.container.videos.activePlayers)
-        // Full screen with the overlay hidden survives rotation.
         assertTrue(overlayHidden())
-        assertFalse(statusBarsVisible())
-        compose.onNodeWithTag(PlayerTags.SURFACE).performClick()
+        compose.waitUntil(5_000) { systemBarsHidden() }
+        // The position did not restart.
+        tapOutsideCenter()
         compose.waitUntil(5_000) { overlayShown() }
-        compose.waitUntil(10_000) { runCatching { position() >= before }.getOrDefault(false) }
-        waitForLabel(PlayerTags.FULLSCREEN, "Sair da tela cheia")
+        assertTrue(position() >= before)
         assertEquals(GateState.UNLOCKED, vault.container.vaultAccess.gateState.value)
 
         compose.onNodeWithTag(PlayerTags.LOCK).performClick()
@@ -248,7 +288,7 @@ class PlayerFlowTest {
         }
         assertEquals(GateState.LOCKED, vault.container.vaultAccess.gateState.value)
         assertEquals(0, vault.container.videos.activePlayers)
-        compose.waitUntil(5_000) { statusBarsVisible() }
+        compose.waitUntil(5_000) { systemBarsVisible() }
     }
 
     @Test fun systemLockWhilePlayingReleasesThePlayer() {

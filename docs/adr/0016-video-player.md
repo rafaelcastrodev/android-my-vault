@@ -180,14 +180,26 @@ uma rota de tela cheia aberta é ignorado. Sem barra/rail.
   pelo equivalente com a observação fixada na main thread.
 - Enquanto a rota está na tela, `volumeControlStream = STREAM_MUSIC`
   (teclas de volume no canal de mídia); ao sair, o valor anterior volta.
-  Tela cheia esconde as barras do sistema
-  (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`) e a sobreposição do app
-  (fechar/bloquear e controles); um toque no vídeo mostra ou esconde a
-  sobreposição sem sair da tela cheia (ação acessível "Mostrar/Ocultar
-  controles"). Sair da tela cheia mostra as barras e a sobreposição.
-  Carregamento e falhas sempre mostram a sobreposição, para fechar o player.
-  O estado (`PlayerChrome`: dois booleanos, sem dado privado) sobrevive à
-  rotação. Correção pós-teste manual; ver "Correções após o teste manual".
+  Tela cheia (`PlayerChrome`, correções 1 e 2 após o teste manual):
+  - O player abre em tela cheia: barras do sistema escondidas
+    (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`) e sobreposição do app
+    (fechar/bloquear e controles) visível. Em tela cheia, reproduzindo e
+    sem dedo na tela, a sobreposição some 2 s depois do último toque; o
+    temporizador roda em `Dispatchers.Main.immediate` (tempo real).
+  - Um pedido de reprodução do usuário (`playWhenReady` → `true` com
+    `PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST`) volta à tela cheia com a
+    sobreposição visível; nova carga, foco de áudio e fim da mídia não
+    contam.
+  - Toque na zona central (metade do meio da largura e da altura) pausa e
+    mostra a sobreposição e as barras do sistema (sai da tela cheia). A
+    ação acessível do vídeo é a mesma ("Pausar e mostrar controles" ou
+    "Mostrar controles"); fora da tela cheia e pausado, não há ação.
+  - Toque fora do centro, em tela cheia, mostra ou esconde a sobreposição.
+  - O botão de tela cheia continua: entrar esconde a sobreposição na hora;
+    sair mostra barras e sobreposição, sem ocultação automática.
+  - Carregamento e falhas sempre mostram a sobreposição; falhas mostram as
+    barras do sistema.
+  - O estado (dois booleanos, sem dado privado) sobrevive à rotação.
 - `@OptIn(UnstableApi::class)` (androidx.annotation) nas classes e funções
   que usam a API instável; lint continua com `UnsafeOptInUsageError`
   ativo.
@@ -225,12 +237,15 @@ Aparelho (moto g86, Android 17, usuário 0), com MP4 gerado por
 - `VaultDataSourceTest`: adaptador com `DataSpec` real (faixa, URI opaca,
   eventos de transferência, fora do intervalo, sessão bloqueada) e política
   de nova tentativa com `LoadErrorInfo` real.
-- `PlayerFlowTest`: galeria → player; controles (pausar, silenciar, tela
-  cheia com barras e sobreposição escondidas, toque mostra/esconde,
-  restauradas ao sair), `keepScreenOn` só durante a
+- `PlayerFlowTest`: galeria → player; abre em tela cheia, controles somem
+  após ~2 s reproduzindo, toque fora do centro os mostra e eles somem de
+  novo, toque no centro pausa e mostra controles e barras (e eles ficam
+  enquanto pausado), reproduzir volta à tela cheia, botão de tela cheia;
+  silenciar, `keepScreenOn` só durante a
   reprodução, teclas de volume no canal de mídia; voltar libera o player e
   restaura o canal de volume; rotação mantém o mesmo player, a posição e
-  a tela cheia com a sobreposição escondida, sem o ID no `Bundle`; bloquear pelo botão e pelo sistema libera o player;
+  a tela cheia com a sobreposição escondida, sem o ID no `Bundle`;
+  bloquear pelo botão e pelo sistema libera o player;
   vídeo corrompido e vídeo sem faixa suportada mostram as mensagens
   genéricas e podem ser fechados.
 - `SecurityPostureTest`: `ACCESS_NETWORK_STATE` e `WAKE_LOCK` não pedidas e
@@ -281,6 +296,32 @@ Aparelho (moto g86, Android 17, usuário 0), com MP4 gerado por
      opt-in pulados. Manifestos mesclados debug e release só com
      `USE_BIOMETRIC` e a permissão de assinatura. Vetores dourados
      `v1-keyset.bin` e `v1-object.bin` iguais ao commit `98a635d`.
+     Commit `0b9e727`.
+2. **Abrir em tela cheia, ocultar controles e pausar pelo centro.** Pedido
+   após o teste da correção 1: ao dar play, iniciar em tela cheia com os
+   controles sumindo após 2 s; um toque perto do centro deve pausar e
+   mostrar os controles e os botões de navegação do sistema. Antes, o
+   player abria fora da tela cheia, os controles nunca sumiam sozinhos e o
+   toque no vídeo só alternava a sobreposição em tela cheia. Correção:
+   `PlayerChrome` passa a abrir em tela cheia e ganha pedido de reprodução,
+   toque central, toque fora do centro e ocultação automática;
+   `PlayerTapZone` define a zona central; `PlayerScreen` observa
+   `isPlaying`, pedidos de reprodução e toques (passe `Initial`, sem
+   consumir) e pausa no toque central. Nenhuma decisão D1–D4 mudou; voltar
+   continua fechando o player.
+   - Testes: `PlayerChromeTest` reescrito (JVM, 8); `PlayerFlowTest`
+     reescrito para o novo fluxo. Com o código da correção 1,
+     `opensInFullscreenAndControlsAutoHideWhilePlaying` falhou esperando as
+     barras escondidas na abertura e
+     `rotationKeepsThePlayerWithoutSavingTheIdAndLockReleasesIt` falhou
+     esperando a ocultação automática; com a correção, os 5 testes
+     passaram.
+   - Resultados: `./gradlew spotlessCheck check assembleRelease` com
+     sucesso; JVM 460 testes, zero falhas; `connectedDebugAndroidTest`
+     (moto g86, usuário 0) 138 testes, zero falhas, quatro benchmarks
+     opt-in pulados. Manifestos mesclados debug e release só com
+     `USE_BIOMETRIC` e a permissão de assinatura. Vetores dourados iguais
+     ao commit `98a635d`.
 
 ## Riscos e limitações
 
@@ -295,9 +336,9 @@ Aparelho (moto g86, Android 17, usuário 0), com MP4 gerado por
 - O `DefaultBandwidthMeter` continua registrando o observador de rede;
   sem a permissão, ele captura o `SecurityException` e não lê nada.
 - Sem anterior/próxima, sem velocidade, sem legenda e sem miniatura no
-  seek. Fora da tela cheia os controles ficam sempre visíveis; em tela
-  cheia, a sobreposição só aparece e some pelo toque (sem ocultação por
-  tempo).
+  seek. Fora da tela cheia os controles ficam sempre visíveis. Toque
+  central com o vídeo já pausado e fora da tela cheia não faz nada (não
+  retoma).
 - Instalação neste aparelho: havia um `dev.myvault` assinado com a chave
   debug do Windows (M10) no perfil de trabalho (usuário 11), inacessível ao
   `adb shell`; nenhum build desta máquina instalava no usuário 0. O usuário

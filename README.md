@@ -285,9 +285,11 @@ Detalhes e medições: ADR 0016.
   em `Bundle` ou estado salvável; o bloqueio descarta a rota.
 - Media3 1.11.2: `media3-exoplayer` e `media3-ui-compose` (superfície e
   state holders), com controles próprios em Material 3: reproduzir/pausar,
-  seek com posição/duração, silenciar e tela cheia (esconde as barras do
-  sistema e os controles; um toque no vídeo mostra ou esconde os
-  controles). Teclas de volume no canal de mídia enquanto o player está na
+  seek com posição/duração, silenciar e tela cheia. O player abre em tela
+  cheia; durante a reprodução os controles somem 2 s após o último toque.
+  Toque perto do centro pausa e mostra controles e barras do sistema;
+  fora do centro, mostra ou esconde os controles; reproduzir volta à tela
+  cheia. Teclas de volume no canal de mídia enquanto o player está na
   tela; tela acesa por `keepScreenOn` só durante a reprodução, sem wake
   lock.
 - `VaultDataSource` próprio: cada abertura usa um canal seekable novo do

@@ -4,7 +4,7 @@ import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,20 +18,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -48,6 +53,9 @@ import dev.myvault.core.designsystem.component.LoadingState
 import dev.myvault.core.designsystem.component.VaultIcons
 import dev.myvault.data.video.VideoFailure
 import dev.myvault.data.video.VideoRef
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 object PlayerTags {
     const val SCREEN = "player_screen"
@@ -86,17 +94,36 @@ fun PlayerRoute(
         )
     val state by model.state.collectAsState()
     var chrome by rememberSaveable(stateSaver = PlayerChrome.Saver) { mutableStateOf(PlayerChrome()) }
+    var touching by remember { mutableStateOf(false) }
+    val player = state.player?.takeIf { state.failure == null }
+    val playing = player?.let { rememberIsPlaying(it) } ?: false
+    if (player != null) OnPlayRequested(player) { chrome = chrome.playRequested() }
+    // Real-time main dispatcher, like the Media3 observers (PlayerStates.kt): not the composition's effect clock.
+    LaunchedEffect(chrome, playing, touching) {
+        if (chrome.autoHides(playing, touching)) {
+            withContext(Dispatchers.Main.immediate) {
+                delay(PlayerChrome.AUTO_HIDE_MS)
+                chrome = chrome.autoHidden()
+            }
+        }
+    }
     BackHandler {
         model.close()
         onClose()
     }
     MediaVolumeKeys()
-    SystemBars(hidden = chrome.fullscreen)
+    SystemBars(hidden = chrome.systemBarsHidden(failed = state.failure != null))
     PlayerScreen(
         state = state,
         chrome = chrome,
+        playing = playing,
         onToggleFullscreen = { chrome = chrome.toggleFullscreen() },
-        onTapVideo = { chrome = chrome.tapVideo() },
+        onTapCenter = {
+            player?.pause()
+            chrome = chrome.tapCenter()
+        },
+        onTapOutsideCenter = { chrome = chrome.tapOutsideCenter() },
+        onTouchingChange = { touching = it },
         onRetry = model::retry,
         onClose = {
             model.close()
@@ -113,22 +140,39 @@ fun PlayerRoute(
 fun PlayerScreen(
     state: PlayerState<Player>,
     chrome: PlayerChrome,
+    playing: Boolean,
     onToggleFullscreen: () -> Unit,
-    onTapVideo: () -> Unit,
+    onTapCenter: () -> Unit,
+    onTapOutsideCenter: () -> Unit,
+    onTouchingChange: (Boolean) -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit,
     onLock: () -> Unit,
 ) {
+    val touchingChange by rememberUpdatedState(onTouchingChange)
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .testTag(PlayerTags.SCREEN),
+            // Observes every touch without consuming it, so the auto-hide waits while a finger is down.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    var down = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val now = event.changes.any { it.pressed }
+                        if (now != down) {
+                            down = now
+                            touchingChange(now)
+                        }
+                    }
+                }
+            }.testTag(PlayerTags.SCREEN),
     ) {
         val player = state.player
         val playable = player != null && state.failure == null
         val overlay = chrome.overlayVisible(playable)
-        if (playable) VideoContent(player, chrome, onTapVideo)
+        if (playable) VideoContent(player, chrome, playing, onTapCenter, onTapOutsideCenter)
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (overlay) TopActions(onClose, onLock)
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -186,36 +230,85 @@ private fun TopActions(
     }
 }
 
-/** In full screen a tap on the video (or the accessibility click) shows or hides the overlay. */
+/**
+ * A tap near the center pauses and shows the overlay and the system bars;
+ * elsewhere it toggles the overlay in full screen. The accessibility click
+ * is the center tap.
+ */
 @Composable
 private fun VideoContent(
     player: Player,
     chrome: PlayerChrome,
-    onTap: () -> Unit,
+    playing: Boolean,
+    onTapCenter: () -> Unit,
+    onTapOutsideCenter: () -> Unit,
 ) {
     val description = stringResource(R.string.player_video)
-    val tapLabel =
-        stringResource(if (chrome.overlayShown) R.string.player_hide_controls else R.string.player_show_controls)
+    val centerLabel =
+        stringResource(if (playing) R.string.player_pause_show_controls else R.string.player_show_controls)
+    val center by rememberUpdatedState(onTapCenter)
+    val outside by rememberUpdatedState(onTapOutsideCenter)
     KeepScreenOnWhilePlaying(player)
     VideoFrame(
         player = player,
         modifier =
             Modifier
                 .fillMaxSize()
-                .then(
-                    if (chrome.fullscreen) {
-                        Modifier.clickable(
-                            interactionSource = null,
-                            indication = null,
-                            onClickLabel = tapLabel,
-                            onClick = onTap,
-                        )
-                    } else {
-                        Modifier
-                    },
-                ).testTag(PlayerTags.SURFACE)
-                .semantics { contentDescription = description },
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        if (PlayerTapZone.isCenter(offset.x, offset.y, size.width, size.height)) center() else outside()
+                    }
+                }.testTag(PlayerTags.SURFACE)
+                .semantics {
+                    contentDescription = description
+                    if (playing || chrome.fullscreen) {
+                        onClick(label = centerLabel) {
+                            center()
+                            true
+                        }
+                    }
+                },
     )
+}
+
+/** Whether the player is playing, from its listener (called on the main thread). */
+@Composable
+private fun rememberIsPlaying(player: Player): Boolean {
+    var playing by remember(player) { mutableStateOf(player.isPlaying) }
+    DisposableEffect(player) {
+        val listener =
+            object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    playing = isPlaying
+                }
+            }
+        playing = player.isPlaying
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    return playing
+}
+
+/** A user play request (not a rebuffer, audio focus or end of media). */
+@Composable
+private fun OnPlayRequested(
+    player: Player,
+    onPlay: () -> Unit,
+) {
+    val play by rememberUpdatedState(onPlay)
+    DisposableEffect(player) {
+        val listener =
+            object : Player.Listener {
+                override fun onPlayWhenReadyChanged(
+                    playWhenReady: Boolean,
+                    reason: Int,
+                ) {
+                    if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) play()
+                }
+            }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
 }
 
 @Composable
