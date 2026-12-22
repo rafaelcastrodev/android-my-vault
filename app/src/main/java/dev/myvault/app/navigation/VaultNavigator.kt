@@ -1,5 +1,7 @@
 package dev.myvault.app.navigation
 
+import dev.myvault.data.viewer.PhotoRef
+import dev.myvault.domain.model.SortOrder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +22,14 @@ class VaultNavigator {
     /** Top-level destination that owns the route currently on top of the stack. */
     val currentTopLevel: TopLevelDestination
         get() = currentTopLevelOf(mutableBackStack.value)
+
+    fun openPhoto(
+        ref: PhotoRef,
+        order: SortOrder,
+    ) {
+        if (mutableBackStack.value.last() is VaultRoute.Viewer) return
+        mutableBackStack.value = mutableBackStack.value + VaultRoute.Viewer(ref, order)
+    }
 
     fun selectTopLevel(destination: TopLevelDestination) {
         mutableBackStack.value =

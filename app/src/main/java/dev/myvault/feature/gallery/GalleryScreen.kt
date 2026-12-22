@@ -8,6 +8,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,7 @@ import dev.myvault.core.designsystem.component.VaultThumbnail
 import dev.myvault.core.designsystem.component.VaultTopBar
 import dev.myvault.core.designsystem.component.VaultTopBarAction
 import dev.myvault.core.designsystem.theme.VaultTheme
+import dev.myvault.data.viewer.PhotoRef
 import dev.myvault.domain.model.GalleryMedia
 import dev.myvault.domain.model.MediaKind
 import dev.myvault.domain.model.SortOrder
@@ -93,6 +95,7 @@ object GalleryTags {
 fun GalleryRoute(
     onLock: () -> Unit,
     imageLoader: ImageLoader,
+    onOpenPhoto: (PhotoRef, SortOrder) -> Unit = { _, _ -> },
     viewModel: GalleryViewModel = viewModel(factory = GalleryViewModel.Factory),
     importViewModel: ImportViewModel<IntentSender> = viewModel(factory = ImportViewModel.Factory),
 ) {
@@ -129,6 +132,7 @@ fun GalleryRoute(
         imageLoader = imageLoader,
         onLock = onLock,
         onToggleOrder = viewModel::toggleOrder,
+        onOpenPhoto = { onOpenPhoto(PhotoRef(it.id, it.date), order) },
         onImport = {
             if (importViewModel.onPickRequested()) {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -148,8 +152,8 @@ fun GalleryRoute(
 
 /**
  * "Todas as mídias" (spec 9.2, ADR 0014): photos and videos together in a
- * paged grid, with a full-width header per month. Tiles have no action yet
- * (D7: the viewer is M10, the player M11).
+ * paged grid, with a full-width header per month. Photos open the M10 viewer;
+ * video playback remains in M11.
  */
 @Composable
 fun GalleryScreen(
@@ -162,6 +166,7 @@ fun GalleryScreen(
     modifier: Modifier = Modifier,
     importEnabled: Boolean = true,
     zone: ZoneId = ZoneId.systemDefault(),
+    onOpenPhoto: (GalleryMedia) -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier,
@@ -206,7 +211,7 @@ fun GalleryScreen(
             entries.itemCount > 0 -> {
                 // A fresh scroll state per order: after a toggle the list starts at its top.
                 key(order) {
-                    GalleryGrid(entries, imageLoader, zone, contentModifier)
+                    GalleryGrid(entries, imageLoader, zone, contentModifier, onOpenPhoto)
                 }
             }
 
@@ -244,6 +249,7 @@ private fun GalleryGrid(
     imageLoader: ImageLoader,
     zone: ZoneId,
     modifier: Modifier = Modifier,
+    onOpenPhoto: (GalleryMedia) -> Unit,
 ) {
     val spacing = VaultTheme.spacing
     LazyVerticalGrid(
@@ -282,7 +288,7 @@ private fun GalleryGrid(
                 }
 
                 is GalleryEntry.Media -> {
-                    MediaTile(entry.media, imageLoader, zone)
+                    MediaTile(entry.media, imageLoader, zone, onOpenPhoto)
                 }
 
                 // Placeholders are disabled (D3); a slot is never empty.
@@ -352,12 +358,14 @@ private fun MediaTile(
     media: GalleryMedia,
     imageLoader: ImageLoader,
     zone: ZoneId,
+    onOpenPhoto: (GalleryMedia) -> Unit,
 ) {
     val description = describe(media, zone)
     Box(
         modifier =
             Modifier
                 .aspectRatio(1f)
+                .then(if (media.kind == MediaKind.IMAGE) Modifier.clickable { onOpenPhoto(media) } else Modifier)
                 .semantics(mergeDescendants = true) { contentDescription = description }
                 .testTag(GalleryTags.media(media.id)),
     ) {

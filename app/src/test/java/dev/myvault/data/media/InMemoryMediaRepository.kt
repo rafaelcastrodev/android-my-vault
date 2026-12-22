@@ -84,6 +84,16 @@ class InMemoryMediaRepository : MediaRepository {
 
     override suspend fun get(id: String): MediaItem? = synchronized(rows) { rows[id] }
 
+    override suspend fun photoNeighbor(
+        order: SortOrder,
+        after: MediaCursor,
+    ): MediaItem? =
+        ordered(order).firstOrNull {
+            val comparison =
+                compareValuesBy(it, media(after.id, after.sortDate), { row -> row.sortDate }, { row -> row.id })
+            it.kind == MediaKind.IMAGE && if (order == SortOrder.NEWEST_FIRST) comparison < 0 else comparison > 0
+        }
+
     override suspend fun add(item: NewMediaItem): MediaItem = throw UnsupportedOperationException()
 
     override suspend fun findByContentSha256(sha256: ByteArray): MediaItem? = throw UnsupportedOperationException()

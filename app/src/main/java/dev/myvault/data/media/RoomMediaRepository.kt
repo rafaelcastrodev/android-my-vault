@@ -65,6 +65,15 @@ class RoomMediaRepository(
 
     override suspend fun get(id: String): MediaItem? = dao.get(id)?.toDomain()
 
+    override suspend fun photoNeighbor(
+        order: SortOrder,
+        after: MediaCursor,
+    ): MediaItem? =
+        when (order) {
+            SortOrder.NEWEST_FIRST -> dao.photoDesc(after.sortDate, after.id)
+            SortOrder.OLDEST_FIRST -> dao.photoAsc(after.sortDate, after.id)
+        }.firstOrNull()?.toDomain()
+
     override suspend fun findByContentSha256(sha256: ByteArray): MediaItem? {
         require(sha256.size == SHA256_BYTES) { "sha256 must have $SHA256_BYTES bytes" }
         return dao.findByContentSha256(sha256)?.toDomain()

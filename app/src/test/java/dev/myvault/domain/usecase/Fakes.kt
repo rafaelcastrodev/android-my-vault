@@ -95,6 +95,11 @@ class FakeMediaRepository(
 
     override suspend fun get(id: String): MediaItem? = items[id]
 
+    override suspend fun photoNeighbor(
+        order: SortOrder,
+        after: MediaCursor,
+    ): MediaItem? = throw UnsupportedOperationException("not used by use case tests")
+
     override suspend fun findByContentSha256(sha256: ByteArray): MediaItem? =
         hashes.entries.firstOrNull { it.value.contentEquals(sha256) }?.let { items[it.key] }
 

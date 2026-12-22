@@ -1,4 +1,4 @@
-# Navegação e design system (M1, portão atualizado no M4, galeria no M9)
+# Navegação e design system (M1, portão no M4, galeria no M9, visualizador no M10)
 
 ## Estrutura
 
@@ -39,7 +39,8 @@ do atraso. Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
 
 | Rota | Tela | Destino de topo | Observação |
 |---|---|---|---|
-| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias": grade paginada (M9, ADR 0014) com cabeçalho por mês, selo de vídeo e ícone de erro; células sem ação até o M10/M11. Barra superior: inverter a ordem e bloquear. FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`), com a prévia pela `VaultThumbnail` (M8, ADR 0013) |
+| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias": grade paginada (M9, ADR 0014) com cabeçalho por mês, selo de vídeo e ícone de erro; fotos abrem o visualizador, vídeos continuam sem ação até o M11. Barra superior: inverter a ordem e bloquear. FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`), com a prévia pela `VaultThumbnail` (M8, ADR 0013) |
+| `VaultRoute.Viewer(initial, order)` | `ViewerRoute` / `ViewerScreen` | Galeria | Foto em tela cheia, sem barra/rail. Pinça/pan, anterior/próxima somente entre fotos, fechar/bloquear, carregamento/erro/nova tentativa (M10, ADR 0015) |
 | `VaultRoute.Folders` | `FoldersRoute` / `FoldersScreen` | Pastas | Placeholder (M2/M12) |
 | `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | "Bloquear agora" e toggle de biometria (ativar pede PIN atual + digital, numa tela de PIN dentro da rota); troca de PIN e tempo de bloqueio no M14 |
 
@@ -53,7 +54,12 @@ Política de pilha (`VaultNavigator`):
   sistema e o progresso/resultado são diálogos sobre a galeria
   (`ImportProgressDialog`, `ImportResultDialog`), com `FLAG_SECURE` próprio
   (`SecureFlagPolicy.SecureOn`), porque `Dialog` é uma janela separada.
-- Rotas futuras (visualizador, player, pasta aberta) entram como
+- O visualizador entra acima da galeria (`openPhoto`), com foto inicial e
+  ordem capturada no toque. Um segundo pedido enquanto já aberto não
+  duplica a entrada. Fechar/voltar cancela o trabalho antes da animação de
+  saída; bloquear descarta a rota. `clazzContentKey = { "viewer" }` evita
+  colocar o ID em chaves do estado salvável do Navigation 3.
+- Rotas futuras (player, pasta aberta) entram como
   novos `VaultRoute` empilhados acima do destino de topo; o destino de topo
   ativo é o último da pilha que seja de topo (`currentTopLevelOf`).
 
@@ -86,6 +92,20 @@ GalleryRoute
 
 ## Layout adaptativo
 
+O visualizador usa `NavigationSuiteType.None`. `ViewerViewModel`, com
+escopo da entrada, guarda somente em memória a foto atual, os dois vizinhos
+e o bitmap. Sobrevive à rotação; o encaixe é recalculado quando muda a
+viewport. `ViewerRoute` espera um frame sem a imagem anterior antes de
+iniciar outro decode. `PhotoViewer` vem do `AppContainer`; o mutex do
+carregador serializa trabalho em IO, sem cache completo ou prefetch.
+
+No encaixe, um swipe horizontal de pelo menos 64 dp e predominância
+horizontal de 1,5× troca de foto ao terminar o gesto. Pinça ou um gesto
+iniciado com zoom suprimem a navegação até o fim. Zoom entre 1× e 5×,
+pan limitado à geometria da foto encaixada e foco da pinça preservado.
+`ViewerTags` identifica tela, foto e botões; a foto tem descrição e estado
+de zoom, com ações acessíveis para ampliar e restaurar encaixe.
+
 - `NavigationSuiteScaffold` escolhe o componente pelo `WindowSizeClass`
   (`currentWindowAdaptiveInfoV2`): barra inferior em largura compacta e em
   altura compacta (celular em paisagem), rail em janelas médias/expandidas com
@@ -115,6 +135,6 @@ GalleryRoute
 
 Test tags públicas: `StatusStateTags`, `PinInputTags`, `PinEntryTags`,
 `LockScreenTags`, `SetupTags`, `UnrecoverableTags`, `SettingsTags`,
-`VaultNavTags`, `VaultAppTags`, `GalleryTags`, `VaultThumbnailTags`.
+`VaultNavTags`, `VaultAppTags`, `GalleryTags`, `VaultThumbnailTags`, `ViewerTags`.
 
 Strings de UI: `res/values/strings.xml` (pt-BR).

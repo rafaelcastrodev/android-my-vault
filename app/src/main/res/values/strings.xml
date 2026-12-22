@@ -136,4 +136,13 @@
     <string name="settings_biometrics_failed">Não foi possível ativar a digital</string>
     <string name="settings_auto_lock">Bloqueio automático</string>
     <string name="settings_coming_soon">Em breve</string>
+  <!-- Image viewer -->
+  <string name="viewer_close">Fechar</string>
+  <string name="viewer_previous">Foto anterior</string>
+  <string name="viewer_next">Próxima foto</string>
+  <string name="viewer_photo">Foto do Vault</string>
+  <string name="viewer_error">Não foi possível abrir esta foto. Tente novamente ou escolha outra foto.</string>
+  <string name="viewer_reset_zoom">Restaurar encaixe</string>
+  <string name="viewer_zoom_in">Ampliar foto</string>
+  <string name="viewer_zoom_level">Zoom de %1$d%%</string>
 </resources>

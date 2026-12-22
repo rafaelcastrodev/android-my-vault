@@ -835,6 +835,24 @@ Critérios de aceite: - Fotos grandes abrem sem travar UI. - Zoom e
 navegação funcionam. - Não há cópia descriptografada permanente. -
 Recursos são liberados ao sair.
 
+> **Concluído (ADR 0015, decisões A aprovadas em 2026-12-20).** Rota
+> em memória a partir da foto e ordem capturada na galeria, sem barra/rail.
+> `ImageDecoder` em IO sobre a fonte proxy extraída do M8, sem temporário
+> decifrado nem array com o arquivo comprimido inteiro. Bitmap ARGB_8888
+> de até `min(10% da classe de memória, 32 MiB)`, lado máximo 4096 px,
+> sem ampliar a fonte; a alocação real é conferida. Fotos maiores são
+> reduzidas, e o zoom não recupera todo o detalhe original. O orçamento
+> exclui parte da memória transitória do decoder/GPU. Pinça 1×–5× e pan
+> limitado; swipe no encaixe inicial e botões acessíveis anterior/próxima,
+> pulando vídeos por consultas IMAGE/keyset limitadas no banco. EXIF pela
+> plataforma, formatos disponíveis no Android, animações como imagem
+> estática; rotação mantém a foto e restaura o encaixe. Carregamento,
+> erro genérico e nova tentativa. Sem cache de fotos completas nem
+> prefetch; decodificações serializadas, com liberação das referências
+> anteriores, cancelamento e descarte por geração ao sair/bloquear.
+> Estado privado fora de Bundle/estado salvável. Esquema v2 e formato
+> cifrado v1 preservados. Player, pastas e exclusão permanecem nos M11–M13.
+
 ### M11 --- Player de vídeos com streaming criptográfico
 
 **Objetivo:** reproduzir vídeos sem descriptografar o arquivo inteiro.

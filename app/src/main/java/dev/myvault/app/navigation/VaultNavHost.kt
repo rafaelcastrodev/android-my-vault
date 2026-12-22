@@ -9,6 +9,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -24,6 +25,7 @@ import coil3.ImageLoader
 import dev.myvault.feature.folders.FoldersRoute
 import dev.myvault.feature.gallery.GalleryRoute
 import dev.myvault.feature.settings.SettingsRoute
+import dev.myvault.feature.viewer.ViewerRoute
 
 object VaultNavTags {
     fun item(destination: TopLevelDestination): String = "nav_item_${destination.name.lowercase()}"
@@ -45,7 +47,11 @@ fun VaultNavHost(
     NavigationSuiteScaffold(
         modifier = modifier,
         navigationSuiteType =
-            NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfoV2()),
+            if (backStack.last() is VaultRoute.Viewer) {
+                NavigationSuiteType.None
+            } else {
+                NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfoV2())
+            },
         navigationItems = {
             TopLevelDestination.entries.forEach { destination ->
                 val selected = destination == current
@@ -79,9 +85,14 @@ fun VaultNavHost(
             popTransitionSpec = { fadeIn() togetherWith fadeOut() },
             entryProvider =
                 entryProvider<VaultRoute> {
-                    entry<VaultRoute.Gallery> { GalleryRoute(onLock = onLock, imageLoader = imageLoader) }
+                    entry<VaultRoute.Gallery> {
+                        GalleryRoute(onLock = onLock, imageLoader = imageLoader, onOpenPhoto = navigator::openPhoto)
+                    }
                     entry<VaultRoute.Folders> { FoldersRoute() }
                     entry<VaultRoute.Settings> { SettingsRoute(onLock = onLock) }
+                    entry<VaultRoute.Viewer>(clazzContentKey = { "viewer" }) {
+                        ViewerRoute(it.initial, it.order, onClose = { navigator.goBack() }, onLock = onLock)
+                    }
                 },
         )
     }

@@ -222,8 +222,9 @@ class ThumbnailRepairTest {
                     .getValue(item)
                     .objectName,
             )
-        // Unreadable (not missing): the store reports a storage error, not a broken object.
-        check(objectFile.setReadable(false))
+        // A directory at the object path produces a storage read error on Windows and POSIX.
+        check(objectFile.delete())
+        check(objectFile.mkdir())
         val error = runCatching { repair(item, null) }.exceptionOrNull()
         assertNotNull(error)
         assertTrue(error is IOException)
