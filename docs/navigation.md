@@ -1,10 +1,10 @@
-# Navegação e design system (M1, portão no M4, galeria no M9, visualizador no M10, player no M11, pastas no M12)
+# Navegação e design system (M1, portão no M4, galeria no M9, visualizador no M10, player no M11, pastas no M12, configurações no M14)
 
 ## Estrutura
 
 ```
 VaultApplication ── AppContainer ── VaultAccess / VaultSession (escopo de aplicação, ADR 0009)
-MainActivity (FLAG_SECURE; onStop bloqueia, exceto em mudança de configuração)
+MainActivity (FLAG_SECURE, overlays ocultos; onStop → AutoLock: bloqueia ou inicia o prazo; onStart verifica o prazo antes do primeiro frame — ADR 0019)
 └── VaultApp (app/VaultApp.kt) — portão (ADR 0006, ADR 0009)
     ├── CHECKING       → vazio (detectando slot e banco)
     ├── FIRST_ACCESS   → SetupRoute (feature/setup)
@@ -33,7 +33,9 @@ biometria forte disponível). "Voltar" recua um passo nos passos de PIN.
 
 Tela de bloqueio: PIN, botão de digital quando o slot biométrico existe,
 prompt automático a cada bloqueio, mensagens genéricas e contagem regressiva
-do atraso. Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
+do atraso. Se o bloqueio ocorreu durante uma troca de PIN, mostra o aviso
+(em andamento, concluída ou não concluída) até o próximo desbloqueio
+(M14, ADR 0019, D3). Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
 
 ## Rotas
 
@@ -44,14 +46,16 @@ do atraso. Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
 | `VaultRoute.Player(video)` | `PlayerRoute` / `PlayerScreen` | Galeria | Um vídeo, sem barra/rail e sem anterior/próxima. Superfície, fechar/bloquear, reproduzir/pausar, seek com posição/duração, silenciar, tela cheia (abre em tela cheia; controles somem 2 s após o último toque durante a reprodução; toque no centro pausa e mostra controles e barras; fora do centro alterna os controles; reproduzir volta à tela cheia); carregando, "formato não suportado" e "não foi possível ler" (com nova tentativa); "Mover para pasta"; "Excluir" (pausa, confirma, libera o player e volta) (M11, ADR 0016; M12, ADR 0017; M13, ADR 0018) |
 | `VaultRoute.Folders` | `FoldersRoute` / `FoldersScreen` | Pastas | "Sem pasta" fixa e pastas por nome com contagem, paginadas; FAB "Nova pasta"; renomear/excluir no menu da linha (M12, ADR 0017) |
 | `VaultRoute.FolderContent(scope, token)` | `FolderContentRoute` / `GalleryScreen` | Pastas | Grade de uma pasta ou de "Sem pasta": escopo próprio, ordem global, título "nome (N)", voltar, renomear/excluir na barra (só pasta), seleção múltipla; sem importar. Fecha sozinha se a pasta deixa de existir (M12, ADR 0017) |
-| `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | "Bloquear agora" e toggle de biometria (ativar pede PIN atual + digital, numa tela de PIN dentro da rota); troca de PIN e tempo de bloqueio no M14 |
+| `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | Segurança: "Bloquear agora", bloqueio automático (diálogo com Imediatamente/30 s/1 min/5 min), "Alterar PIN" (PIN atual → novo → confirmação → progresso, numa tela de PIN dentro da rota) e toggle de biometria (ativar pede PIN atual + digital). Armazenamento: fotos, vídeos, espaço do Vault e espaço livre. Sobre: versão, aviso de perda permanente, limites e "Licenças" (M14, ADR 0019) |
+| `VaultRoute.Licenses` | `LicensesRoute` / `LicensesScreen` | Configurações | Componentes de terceiros, Apache 2.0 e licença do SQLCipher, lidos de `res/raw` em IO; voltar retorna a Configurações (M14, ADR 0019, D4) |
 
 Política de pilha (`VaultNavigator`):
 - A galeria é sempre a raiz. Selecionar outra aba resulta em `[Gallery, aba]`;
   selecionar a galeria resulta em `[Gallery]`.
 - Voltar numa aba retorna à galeria; voltar na galeria fica com o sistema
   (sai do app).
-- Cada evento de bloqueio (botão, `onStop`) redefine para `[Gallery]`.
+- Cada evento de bloqueio (botão, `onStop` com "Imediatamente" ou tela apagada, prazo vencido, tela apagada durante o prazo) redefine para `[Gallery]`. Dentro do prazo, a pilha é mantida (ADR 0019, D1).
+- Licenças entram só acima de Configurações (`openLicenses`); a barra continua com Configurações selecionada.
 - A importação de uma mídia (M6) não é rota: o Photo Picker é uma activity do
   sistema e o progresso/resultado são diálogos sobre a galeria
   (`ImportProgressDialog`, `ImportResultDialog`), com `FLAG_SECURE` próprio

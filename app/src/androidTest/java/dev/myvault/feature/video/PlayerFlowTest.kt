@@ -25,6 +25,7 @@ import dev.myvault.app.navigation.TopLevelDestination
 import dev.myvault.app.navigation.VaultNavTags
 import dev.myvault.core.designsystem.component.StatusStateTags
 import dev.myvault.core.session.GateState
+import dev.myvault.domain.model.AutoLockTimeout
 import dev.myvault.feature.gallery.GalleryTags
 import dev.myvault.testing.VaultTestRule
 import dev.myvault.testing.VideoFixtures
@@ -319,5 +320,20 @@ class PlayerFlowTest {
         compose.waitForTag(PlayerTags.UNSUPPORTED, 20_000)
         compose.onNodeWithTag(PlayerTags.UNREADABLE).assertDoesNotExist()
         assertEquals(0, vault.container.videos.activePlayers)
+    }
+
+    /** ADR 0019, D1: with a grace period the vault stays open in the background, and playback pauses. */
+    @Test fun goingToTheBackgroundDuringTheGracePeriodPausesPlayback() {
+        val id = seed()
+        assertTrue(runBlocking { vault.container.preferences.setAutoLock(AutoLockTimeout.MINUTE_1) })
+        open(id)
+        compose.waitUntil(10_000) { playing() }
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        assertTrue(vault.container.session.isUnlocked.value)
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        assertTrue(vault.container.session.isUnlocked.value)
+        compose.waitForTag(PlayerTags.SCREEN, 20_000)
+        compose.waitUntil(5_000) { !playing() }
+        assertEquals(1, vault.container.videos.activePlayers)
     }
 }

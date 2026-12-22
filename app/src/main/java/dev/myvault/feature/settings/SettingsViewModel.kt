@@ -4,10 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.myvault.BuildConfig
 import dev.myvault.app.vaultContainer
 import dev.myvault.core.security.Pin
 import dev.myvault.core.session.BiometricSettingsGateway
 import dev.myvault.core.session.EnrollmentStart
+import dev.myvault.core.session.PinChangeGateway
+import dev.myvault.data.settings.AutoLockPreference
+import dev.myvault.data.settings.StorageSummary
+import dev.myvault.data.settings.StorageSummarySource
+import dev.myvault.domain.model.AutoLockTimeout
 import dev.myvault.feature.lock.PinBuffer
 import dev.myvault.feature.lock.lockoutCountdown
 import kotlinx.coroutines.Job
@@ -18,7 +24,25 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.crypto.Cipher
 
-enum class SettingsMessage { BIOMETRIC_ENABLED, BIOMETRIC_DISABLED, BIOMETRIC_FAILED }
+enum class SettingsMessage {
+    BIOMETRIC_ENABLED,
+    BIOMETRIC_DISABLED,
+    BIOMETRIC_FAILED,
+    AUTO_LOCK_FAILED,
+    PIN_CHANGED,
+    PIN_CHANGE_FAILED,
+}
+
+/** Storage section (ADR 0019): computed in IO when the screen opens. */
+sealed interface StorageState {
+    data object Loading : StorageState
+
+    data class Ready(
+        val summary: StorageSummary,
+    ) : StorageState
+
+    data object Unavailable : StorageState
+}
 
 /** Current-PIN entry shown while enabling biometrics (D5). */
 data class BiometricPinEntry(
@@ -37,22 +61,35 @@ data class SettingsUiState(
     val biometricEnabled: Boolean = false,
     val pinEntry: BiometricPinEntry? = null,
     val message: SettingsMessage? = null,
+    val autoLock: AutoLockTimeout = AutoLockTimeout.DEFAULT,
+    /** The auto-lock option dialog is open. */
+    val choosingAutoLock: Boolean = false,
+    val storage: StorageState = StorageState.Loading,
+    val version: String = "",
 ) {
     /** The toggle stays visible while enabled, so it can be turned off even without a sensor. */
     val showBiometricToggle: Boolean get() = biometricAvailable || biometricEnabled
 }
 
 /**
- * Settings (spec RF-11, ADR 0009 D1/D5): biometric toggle. Enabling asks for
+ * Settings (spec RF-11): biometric toggle (ADR 0009 D1/D5), PIN change,
+ * auto-lock time, storage and about (ADR 0019). Enabling biometrics asks for
  * the current PIN (counted by the attempt limiter) and then the fingerprint;
  * disabling needs no PIN. Entry-scoped: cleared when the app locks.
  */
 class SettingsViewModel(
     private val gateway: BiometricSettingsGateway,
+    pinChangeGateway: PinChangeGateway,
+    private val autoLockPreference: AutoLockPreference,
+    private val storage: StorageSummarySource,
+    version: String,
 ) : ViewModel() {
     private val buffer = PinBuffer()
-    private val mutableUiState = MutableStateFlow(SettingsUiState())
+    private val mutableUiState = MutableStateFlow(SettingsUiState(version = version))
     val uiState: StateFlow<SettingsUiState> = mutableUiState.asStateFlow()
+
+    /** PIN change sub-flow (ADR 0019, D3). */
+    val pinChange = PinChangeFlow(pinChangeGateway, viewModelScope)
 
     private val mutableBiometricPrompt = MutableStateFlow<Cipher?>(null)
     val biometricPrompt: StateFlow<Cipher?> = mutableBiometricPrompt.asStateFlow()
@@ -61,10 +98,53 @@ class SettingsViewModel(
 
     init {
         refresh()
+        viewModelScope.launch {
+            autoLockPreference.autoLock.collect { timeout -> mutableUiState.update { it.copy(autoLock = timeout) } }
+        }
+        viewModelScope.launch {
+            pinChange.outcome.collect { outcome ->
+                if (outcome == null) return@collect
+                pinChange.consumeOutcome()
+                val message =
+                    when (outcome) {
+                        PinChangeOutcome.CHANGED -> SettingsMessage.PIN_CHANGED
+                        PinChangeOutcome.FAILED -> SettingsMessage.PIN_CHANGE_FAILED
+                    }
+                mutableUiState.update { it.copy(message = message) }
+            }
+        }
+        viewModelScope.launch {
+            val summary = storage.summary()
+            mutableUiState.update {
+                it.copy(storage = summary?.let(StorageState::Ready) ?: StorageState.Unavailable)
+            }
+        }
+    }
+
+    fun onChangePinRequested() {
+        if (uiState.value.pinEntry != null) return
+        pinChange.open()
+    }
+
+    fun onAutoLockClicked() {
+        mutableUiState.update { it.copy(choosingAutoLock = true) }
+    }
+
+    fun onAutoLockDismissed() {
+        mutableUiState.update { it.copy(choosingAutoLock = false) }
+    }
+
+    fun onAutoLockSelected(timeout: AutoLockTimeout) {
+        mutableUiState.update { it.copy(choosingAutoLock = false) }
+        viewModelScope.launch {
+            if (!autoLockPreference.setAutoLock(timeout)) {
+                mutableUiState.update { it.copy(message = SettingsMessage.AUTO_LOCK_FAILED) }
+            }
+        }
     }
 
     fun onBiometricToggled(enabled: Boolean) {
-        if (uiState.value.pinEntry != null) return
+        if (uiState.value.pinEntry != null || pinChange.state.value != null) return
         if (enabled) {
             buffer.wipe()
             mutableUiState.update { it.copy(pinEntry = BiometricPinEntry(), message = null) }
@@ -184,12 +264,22 @@ class SettingsViewModel(
     override fun onCleared() {
         buffer.wipe()
         gateway.cancelBiometricEnrollment()
+        pinChange.reset()
     }
 
     companion object {
         val Factory =
             viewModelFactory {
-                initializer { SettingsViewModel(vaultContainer().vaultAccess) }
+                initializer {
+                    val container = vaultContainer()
+                    SettingsViewModel(
+                        gateway = container.vaultAccess,
+                        pinChangeGateway = container.vaultAccess,
+                        autoLockPreference = container.preferences,
+                        storage = container.storageUsage,
+                        version = BuildConfig.VERSION_NAME,
+                    )
+                }
             }
     }
 }

@@ -179,4 +179,17 @@ class VaultNavigatorTest {
         navigator.openPhoto(PhotoRef("photo", java.time.Instant.EPOCH), SortOrder.NEWEST_FIRST)
         assertEquals(MediaScope.All, (navigator.backStack.value.last() as VaultRoute.Viewer).scope)
     }
+
+    @Test
+    fun licensesOpenOnlyAboveSettingsAndBackReturnsThere() {
+        navigator.openLicenses()
+        assertEquals(listOf(VaultRoute.Gallery), navigator.backStack.value)
+        navigator.selectTopLevel(TopLevelDestination.SETTINGS)
+        navigator.openLicenses()
+        navigator.openLicenses()
+        assertEquals(listOf(VaultRoute.Gallery, VaultRoute.Settings, VaultRoute.Licenses), navigator.backStack.value)
+        assertEquals(TopLevelDestination.SETTINGS, navigator.currentTopLevel)
+        navigator.goBack()
+        assertEquals(listOf(VaultRoute.Gallery, VaultRoute.Settings), navigator.backStack.value)
+    }
 }

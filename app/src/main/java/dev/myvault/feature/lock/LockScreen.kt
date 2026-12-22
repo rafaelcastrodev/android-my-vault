@@ -29,11 +29,13 @@ import dev.myvault.core.designsystem.component.PinEntryStatusText
 import dev.myvault.core.designsystem.component.PinEntryTags
 import dev.myvault.core.designsystem.component.VaultIcons
 import dev.myvault.core.designsystem.theme.VaultTheme
+import dev.myvault.core.session.PinChangeNotice
 
 object LockScreenTags {
     const val ROOT = "lock_screen"
     const val BIOMETRIC = "lock_biometric"
     const val PROGRESS = "lock_progress"
+    const val PIN_CHANGE_NOTICE = "lock_pin_change_notice"
 }
 
 @Composable
@@ -138,6 +140,22 @@ private fun LockStatus(uiState: LockUiState) {
                     LockMessage.BIOMETRIC_ERROR -> R.string.lock_biometric_error
                 }
             PinEntryStatusText(text = stringResource(text), isError = true, modifier = modifier)
+        }
+
+        uiState.pinChangeNotice != null -> {
+            val text =
+                when (uiState.pinChangeNotice) {
+                    PinChangeNotice.IN_PROGRESS -> R.string.lock_pin_change_in_progress
+                    PinChangeNotice.COMPLETED -> R.string.lock_pin_change_completed
+                    PinChangeNotice.NOT_COMPLETED -> R.string.lock_pin_change_not_completed
+                }
+            Text(
+                text = stringResource(text),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = modifier.testTag(LockScreenTags.PIN_CHANGE_NOTICE),
+            )
         }
 
         uiState.biometricRemoved -> {

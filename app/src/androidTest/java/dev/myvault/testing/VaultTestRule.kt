@@ -3,6 +3,7 @@ package dev.myvault.testing
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.myvault.VaultApplication
 import dev.myvault.app.AppContainer
+import dev.myvault.core.security.BootClock
 import dev.myvault.core.security.KeystoreBiometricKeyStore
 import dev.myvault.core.security.KeystoreSlotKeyStore
 import dev.myvault.core.security.Pin
@@ -22,6 +23,7 @@ import java.io.File
  */
 class VaultTestRule(
     private val initial: Initial,
+    private val bootClock: BootClock? = null,
 ) : ExternalResource() {
     enum class Initial { EMPTY, LOCKED, UNLOCKED }
 
@@ -29,7 +31,7 @@ class VaultTestRule(
         private set
 
     override fun before() {
-        container = reset()
+        container = reset(bootClock)
         if (initial == Initial.EMPTY) return
         runBlocking {
             check(container.vaultAccess.createVault(Pin.of(PIN.toCharArray())) == CreateResult.Created)
@@ -50,16 +52,26 @@ class VaultTestRule(
         private val application: VaultApplication
             get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as VaultApplication
 
+        /** A new container over the same vault files and keys: what a new process would see. */
+        fun restartProcess(bootClock: BootClock? = null): AppContainer {
+            val app = application
+            app.container.vaultAccess.lock()
+            val container = AppContainer(app, bootClock)
+            app.replaceContainer(container)
+            runBlocking { withTimeout(5_000) { container.vaultAccess.gateState.first { it != GateState.CHECKING } } }
+            return container
+        }
+
         fun vaultDirectory(): File = File(application.noBackupFilesDir, "vault")
 
         /** Locks, deletes vault files and keys, installs a fresh container and waits for its first gate. */
-        fun reset(): AppContainer {
+        fun reset(bootClock: BootClock? = null): AppContainer {
             val app = application
             app.container.vaultAccess.lock()
             vaultDirectory().deleteRecursively()
             KeystoreSlotKeyStore().delete()
             KeystoreBiometricKeyStore().delete()
-            val container = AppContainer(app)
+            val container = AppContainer(app, bootClock)
             app.replaceContainer(container)
             runBlocking { withTimeout(5_000) { container.vaultAccess.gateState.first { it != GateState.CHECKING } } }
             return container

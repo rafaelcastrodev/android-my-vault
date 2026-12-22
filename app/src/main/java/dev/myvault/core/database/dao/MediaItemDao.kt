@@ -4,6 +4,7 @@ import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.Query
 import dev.myvault.core.database.entity.MediaItemEntity
+import dev.myvault.domain.model.MediaKind
 import dev.myvault.domain.model.MediaStatus
 import java.time.Instant
 
@@ -59,6 +60,12 @@ object MediaPageSql {
     /** First step of deleting a folder, in the same transaction as the DELETE (ADR 0017). */
     const val UNFILE = "UPDATE media_items SET folderId = NULL WHERE folderId = :folderId"
 }
+
+/** One row of [MediaItemDao.countByKind]. */
+data class MediaKindCount(
+    val kind: MediaKind,
+    val count: Int,
+)
 
 /**
  * Keyset pagination over `(sortDate, id)`. For the first page pass a cursor
@@ -155,6 +162,10 @@ interface MediaItemDao {
         afterId: String,
         limit: Int,
     ): List<MediaObjectRow>
+
+    /** Items per kind for the settings screen (ADR 0019); one indexless scan, run in IO. */
+    @Query("SELECT mediaKind AS kind, COUNT(*) AS count FROM media_items GROUP BY mediaKind")
+    suspend fun countByKind(): List<MediaKindCount>
 
     @Query("SELECT EXISTS(SELECT 1 FROM media_items)")
     suspend fun hasAny(): Boolean

@@ -974,6 +974,32 @@ Critérios de aceite: - Checklist de privacidade aprovado. - Nenhuma
 mídia ou chave em logs. - Nenhum backup automático. - Sem dependência
 funcional de rede. - Superfícies de exposição revisadas.
 
+> **Concluído (ADR 0019, decisões D1–D6 aprovadas em 2026-12-22).**
+> Bloqueio automático configurável ("Imediatamente", padrão; 30 s; 1 min;
+> 5 min): tela apagada sempre bloqueia, e o prazo é conferido em `onStart`,
+> antes do primeiro frame, com `elapsedRealtime` e `BOOT_COUNT`. O receiver
+> de tela apagada continua registrado depois de um retorno dentro do prazo,
+> para o caso de um broadcast enfileirado com o processo congelado
+> (Android 14+). O player pausa em segundo plano.
+>
+> Preferências (tempo de bloqueio e ordem da galeria) ficam em
+> `app_settings` no banco cifrado: esquema v3, migração 2→3 testada.
+>
+> Troca de PIN em Configurações: PIN atual pelo limitador de tentativas →
+> novo → confirmação → ~6 s. O slot biométrico é mantido, e um bloqueio no
+> meio não interrompe a troca; a tela de bloqueio avisa qual PIN vale.
+>
+> Armazenamento (fotos, vídeos, espaço do Vault, espaço livre), Sobre
+> (versão, perda permanente, limites) e tela "Licenças", com a tarefa
+> Gradle que falha se o release embarcar componente fora da lista.
+>
+> Release: só `arm64-v8a`, R8 sem chamadas de `android.util.Log` (`dexdump`
+> → 0), sem `dependenciesInfo`. Overlays de outros apps ficam ocultos
+> (`HIDE_OVERLAY_WINDOWS`).
+>
+> Checklist com evidências em `docs/privacy-checklist.md`. `bmgr` recusa o
+> backup; a D2D continua não verificada (exige um segundo aparelho).
+
 ### M15 --- Testes integrados, desempenho e release pessoal
 
 **Objetivo:** validar o produto completo no aparelho real.

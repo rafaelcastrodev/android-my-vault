@@ -91,6 +91,40 @@ sealed interface EnrollmentStart {
     data object Failed : EnrollmentStart
 }
 
+/** Current PIN check before a PIN change (ADR 0019, D3). */
+sealed interface PinCheck {
+    /** Correct; the current PIN is kept in memory until the change, cancel or lock. */
+    data object Verified : PinCheck
+
+    data class WrongPin(
+        val lockoutMs: Long,
+    ) : PinCheck
+
+    data class Throttled(
+        val remainingMs: Long,
+    ) : PinCheck
+
+    data object Failed : PinCheck
+}
+
+enum class PinChangeResult {
+    CHANGED,
+
+    /** The new PIN equals the current one; nothing was written. */
+    SAME_PIN,
+
+    /** No verified current PIN (never checked, cancelled or locked meanwhile). */
+    NOT_VERIFIED,
+    FAILED,
+}
+
+/**
+ * Shown on the lock screen when the app locked while a PIN change ran
+ * (ADR 0019): tells which PIN is valid. In memory only; cleared by the next
+ * successful unlock.
+ */
+enum class PinChangeNotice { IN_PROGRESS, COMPLETED, NOT_COMPLETED }
+
 /** Root gate (app/VaultSessionViewModel). */
 interface SessionGateway {
     val gateState: StateFlow<GateState>
@@ -105,6 +139,9 @@ interface SessionGateway {
 interface LockGateway {
     /** Changes at every lock; the lock screen resets on each change. */
     val lockEvents: StateFlow<Long>
+
+    /** Outcome of a PIN change interrupted by a lock, or `null`. */
+    val pinChangeNotice: StateFlow<PinChangeNotice?>
 
     suspend fun remainingPinLockoutMs(): Long
 
@@ -149,4 +186,23 @@ interface BiometricSettingsGateway : BiometricEnrollmentGateway {
 
     /** No PIN needed (D5). */
     suspend fun disableBiometrics()
+}
+
+/** PIN change in settings (ADR 0019, D3). */
+interface PinChangeGateway {
+    /** Counted by the attempt limiter. Takes ownership of [pin] and wipes it. */
+    suspend fun verifyCurrentPin(pin: Pin): PinCheck
+
+    /** Whether [candidate] equals the verified current PIN (constant time). Does not wipe it. */
+    fun isCurrentPin(candidate: Pin): Boolean
+
+    /**
+     * Re-seals the slot under [newPin] (~6 s, two PBKDF2 runs) in the
+     * application scope; finishes even if the app locks. The biometric slot
+     * is kept. Takes ownership of [newPin] and wipes it.
+     */
+    suspend fun changePin(newPin: Pin): PinChangeResult
+
+    /** Drops the verified current PIN. */
+    fun cancelPinChange()
 }

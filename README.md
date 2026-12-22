@@ -4,11 +4,12 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M13 concluído (exclusão de itens do Vault e manutenção;
-ADR 0018). M12 concluído (pastas e gerenciamento da biblioteca;
-ADR 0017).
+**Estado:** M14 concluído (configurações, hardening e privacidade;
+ADR 0019). M13 concluído (exclusão de itens do Vault e manutenção;
+ADR 0018).
 O app cria o Vault no primeiro acesso, desbloqueia por PIN ou digital, abre o
-banco cifrado em runtime, bloqueia ao ir para segundo plano, limpa
+banco cifrado em runtime, bloqueia ao ir para segundo plano (na hora, por
+padrão, ou depois de 30 s, 1 min ou 5 min; tela apagada sempre bloqueia), limpa
 temporários e órfãos após o primeiro desbloqueio, importa uma foto ou um
 vídeo pelo Photo Picker para o armazenamento cifrado, oferece excluir o
 original pelo diálogo do sistema depois da validação e lista fotos e vídeos
@@ -22,7 +23,9 @@ excluir (as mídias voltam para "Sem pasta"), abrir a grade de uma pasta e
 mover itens por seleção múltipla, pelo visualizador ou pelo player (M12,
 ADR 0017). Mídias podem ser excluídas de vez, com confirmação, pela seleção,
 pelo visualizador ou pelo player: a linha sai do banco e o conteúdo cifrado
-e a miniatura saem do armazenamento privado (M13, ADR 0018).
+e a miniatura saem do armazenamento privado (M13, ADR 0018). Configurações
+trazem tempo de bloqueio, troca de PIN, uso de armazenamento, avisos de
+perda permanente e limites, e a tela de licenças (M14, ADR 0019).
 
 ## Requisitos
 
@@ -126,20 +129,32 @@ adb logcat -d -s VaultVideoBenchmark:I
 
 - O manifesto mesclado não pode conter `INTERNET` nem permissões amplas de
   armazenamento/mídia, e só pode pedir permissões de uma lista fechada
-  (`USE_BIOMETRIC` e a permissão de assinatura do androidx.core); o build
+  (`USE_BIOMETRIC`, `HIDE_OVERLAY_WINDOWS` e a permissão de assinatura do
+  androidx.core); o build
   falha se uma dependência adicionar outra. `ACCESS_NETWORK_STATE` e
   `WAKE_LOCK`, declaradas pelo Media3, são removidas no manifesto do app
   (ADR 0016, D2).
 - `allowBackup="false"` e `dataExtractionRules` excluindo backup em nuvem e
   transferência entre aparelhos.
 - Lint e warnings do Kotlin tratados como erro; formatação ktlint obrigatória.
+- `verifyReleaseThirdPartyNotices` (dependência de `check` e `assemble`):
+  todo componente do `runtimeClasspath` de release precisa estar em
+  `app/src/main/res/raw/third_party_components.txt` (relatório em
+  `app/build/reports/third-party/release.txt`). Ao adicionar uma
+  dependência, acrescentar a linha `grupo:nome — licença`.
+- Release: só `arm64-v8a`; R8 remove as chamadas de `android.util.Log`,
+  inclusive as de bibliotecas (conferir com
+  `dexdump -d classes.dex | grep -c 'Landroid/util/Log;'` → 0); sem bloco de
+  metadados de dependências no APK (ADR 0019, D5).
+- Checklist de privacidade com evidências: [`docs/privacy-checklist.md`](docs/privacy-checklist.md).
 
 ## Banco de dados
 
 Room 3 + SQLCipher (banco inteiro cifrado, chave bruta de 256 bits recebida
 pela fábrica `VaultDatabaseFactory`). Esquema exportado em `app/schemas/`
-(versão atual: 2, com `media_items.contentSha256`); qualquer mudança exige
-migração testada (`VaultMigrations`). Modelo e decisões: ADRs 0007 e 0011.
+(versão atual: 3; v2 trouxe `media_items.contentSha256`, v3 a tabela
+`app_settings`); qualquer mudança exige migração testada (`VaultMigrations`).
+Modelo e decisões: ADRs 0007, 0011 e 0019.
 
 ## Criptografia e chaves
 
@@ -244,8 +259,8 @@ Detalhes e medições: ADR 0014.
 - Um `Pager` novo a cada bloqueio, desbloqueio e troca de ordem; bloqueado,
   a fonte devolve erro sem abrir nada. A UI recebe só id, tipo, referência da
   miniatura, data, duração e se o item está quebrado (sem nome físico).
-- Ordem mais recente/mais antiga na barra superior, em memória até o processo
-  morrer (persistência no M14). Cabeçalho por mês, selo de play com duração,
+- Ordem mais recente/mais antiga na barra superior, gravada no banco cifrado
+  (`app_settings`) e restaurada ao desbloquear (M14). Cabeçalho por mês, selo de play com duração,
   descrição acessível com tipo e data completa; itens com status `ERROR`
   mostram o ícone de erro.
 - `GalleryPagingDatabaseTest` usa bancos descartáveis com 10 000 linhas só de
@@ -413,8 +428,16 @@ Detalhes: ADR 0009.
   sozinha quando as biometrias do aparelho mudam.
 - Tentativas em `keys/attempts.state`: atraso de 30 s a partir do 5º erro,
   dobrando até 1 h.
-- Bloqueio imediato quando a activity sai de cena (`onStop`), exceto em
-  rotação. `FLAG_SECURE` em todas as telas.
+- Bloqueio quando a activity sai de cena (`onStop`), exceto em rotação:
+  na hora ("Imediatamente", padrão) ou depois de 30 s, 1 min ou 5 min. Tela
+  apagada sempre bloqueia; o prazo é conferido em `onStart`, antes do
+  primeiro frame, com `elapsedRealtime` e `BOOT_COUNT` (ADR 0019, D1).
+  `FLAG_SECURE`, sem miniatura em recentes e overlays de outros apps ocultos
+  em todas as telas.
+- Troca de PIN em Configurações: PIN atual (mesmas tentativas e atrasos) →
+  novo → confirmação → ~6 s de regravação do slot; a digital continua
+  valendo. Um bloqueio no meio não interrompe a troca; a tela de bloqueio
+  avisa qual PIN vale (ADR 0019, D3).
 - Sessão com escopo de aplicação (`AppContainer`, DI manual): chaves e banco
   aberto só existem enquanto desbloqueado.
 - Slot corrompido, `K_pin` ausente ou banco sem slot: tela bloqueante, sem
@@ -424,6 +447,53 @@ Os testes instrumentados que abrem `MainActivity` usam o Vault real do app
 de teste (`noBackupFilesDir/vault` e os aliases de produção do Keystore),
 recriado e apagado a cada teste (`VaultTestRule`). Não rode a suíte num
 aparelho com um Vault que você queira manter na versão debug.
+
+## Configurações
+
+Detalhes: ADR 0019.
+
+- Segurança: bloquear agora, bloqueio automático, alterar PIN, digital.
+- Armazenamento: número de fotos e vídeos, espaço usado pelo Vault (objetos,
+  miniaturas, chaves e banco) e espaço livre no aparelho; calculado em IO, sem
+  caminhos na tela.
+- Sobre: versão, aviso de perda permanente, limites de segurança e
+  "Licenças" (textos de `res/raw`).
+- Preferências (tempo de bloqueio, ordem da galeria) ficam na tabela
+  `app_settings` do banco cifrado (esquema v3); com o Vault bloqueado, valem
+  os padrões até o próximo desbloqueio.
+
+## Release de teste no aparelho
+
+O release não tem assinatura própria (M15). Para um teste rápido, assinar
+com a chave debug fora do repositório, como o debug instalado (mesma
+assinatura; instala por cima mantendo os dados):
+
+```bash
+BT=$ANDROID_HOME/build-tools/36.1.0
+OUT=/tmp/vault-release   # fora do repositório
+./gradlew assembleRelease
+mkdir -p $OUT
+$BT/zipalign -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk $OUT/aligned.apk
+$BT/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android \
+  --ks-key-alias androiddebugkey --key-pass pass:android \
+  --out $OUT/app-release.apk $OUT/aligned.apk
+$ANDROID_HOME/platform-tools/adb -s ZF525JVG7R install -r $OUT/app-release.apk
+```
+
+## Testes de tela apagada
+
+`ScreenOffLockTest` usa o `KEYCODE_SLEEP` real e só roda com
+`-e vaultScreenOff on`. Com tela de bloqueio segura, o aparelho fica
+bloqueado depois de cada método; desbloqueie-o antes do próximo:
+
+```bash
+adb shell am instrument -w \
+  -e class dev.myvault.ScreenOffLockTest#sleepKeyInTheForegroundLocks \
+  -e vaultScreenOff on dev.myvault.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w \
+  -e class dev.myvault.ScreenOffLockTest#sleepKeyInTheBackgroundLocksDuringTheGracePeriod \
+  -e vaultScreenOff on dev.myvault.test/androidx.test.runner.AndroidJUnitRunner
+```
 
 ## Estrutura
 
@@ -435,30 +505,34 @@ mais `app/` (raiz da UI, portão de bloqueio e navegação) e
 
 ## Licenças de terceiros
 
+A lista completa do que o release embarca (132 componentes) está em
+`app/src/main/res/raw/third_party_components.txt` e na tela "Licenças",
+com os textos da Apache 2.0 e da licença do SQLCipher; a tarefa
+`verifyReleaseThirdPartyNotices` mantém a lista em dia.
+
 - [SQLCipher](https://www.zetetic.net/sqlcipher/) Community Edition
   (Zetetic LLC), licença "BSD-style": exige atribuição e reprodução do aviso de
   licença nos materiais do app (<https://www.zetetic.net/sqlcipher/license/>).
-  Exibição dentro do app prevista para o M14.
+  Exibida na tela "Licenças" (M14).
 - [AndroidX Biometric](https://developer.android.com/jetpack/androidx/releases/biometric)
   1.4.0 (`biometric`, `biometric-compose`): Apache 2.0.
 - [Tink](https://github.com/tink-crypto/tink-java) (`tink-android`) e suas
   dependências `gson`, `jsr305` e `error_prone_annotations`: Apache 2.0
-  (declarado nos POMs). Exibição dos avisos no app prevista para o M14.
+  (declarado nos POMs). Avisos exibidos na tela "Licenças" (M14).
 - [Coil](https://github.com/coil-kt/coil) 3.7.0 (`coil-core`,
   `coil-compose-core`) e as dependências novas que ele traz: okio 3.18.2,
   AndroidX ExifInterface 1.4.2 e `org.jetbrains.compose.foundation` 1.13.0:
-  Apache 2.0 (declarado nos POMs). Exibição dos avisos no app prevista para o
-  M14.
+  Apache 2.0 (declarado nos POMs). Avisos exibidos na tela "Licenças" (M14).
 - [AndroidX Paging](https://developer.android.com/jetpack/androidx/releases/paging)
   3.5.3 (`paging-common`, `paging-compose`): Apache 2.0.
 - [AndroidX Media3](https://developer.android.com/jetpack/androidx/releases/media3)
   1.11.2 (`media3-exoplayer`, `media3-ui-compose` e as dependências
   `media3-common`, `-common-ktx`, `-container`, `-database`, `-datasource`,
-  `-decoder`, `-extractor`): Apache 2.0. Exibição dos avisos no app prevista
-  para o M14.
+  `-decoder`, `-extractor`): Apache 2.0. Avisos exibidos na tela "Licenças"
+  (M14).
 - [Guava](https://github.com/google/guava) 33.3.1-android, `failureaccess`
   1.0.2 e `listenablefuture` 9999.0 (trazidos pelo Media3): Apache 2.0
-  (declarado nos POMs). Exibição dos avisos no app prevista para o M14.
+  (declarado nos POMs). Avisos exibidos na tela "Licenças" (M14).
 - Ícones: [Material Symbols](https://github.com/google/material-design-icons)
   (Apache 2.0), copiados como vector drawables em `res/drawable/ic_*.xml`;
   os do M12 (`ic_arrow_back`, `ic_check_circle_filled`, `ic_inbox`,

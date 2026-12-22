@@ -44,6 +44,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -142,6 +144,8 @@ fun PlayerRoute(
         model.close()
         onClose()
     }
+    // ADR 0019, D1: with a grace period the vault stays open in the background, so playback stops here.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player?.pause() }
     MediaVolumeKeys()
     SystemBars(hidden = chrome.systemBarsHidden(failed = state.failure != null))
     PlayerScreen(

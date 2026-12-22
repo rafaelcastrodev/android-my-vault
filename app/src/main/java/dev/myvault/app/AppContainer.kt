@@ -14,10 +14,13 @@ import dev.myvault.core.database.VaultDatabaseOpener
 import dev.myvault.core.security.AndroidBiometricAvailability
 import dev.myvault.core.security.AndroidBootClock
 import dev.myvault.core.security.BiometricSlotManager
+import dev.myvault.core.security.BootClock
 import dev.myvault.core.security.KeystoreBiometricKeyStore
 import dev.myvault.core.security.KeystoreSlotKeyStore
 import dev.myvault.core.security.PinAttemptLimiter
 import dev.myvault.core.security.VaultKeyManager
+import dev.myvault.core.session.AndroidScreenOffSignal
+import dev.myvault.core.session.AutoLock
 import dev.myvault.core.session.UnlockMaintenance
 import dev.myvault.core.session.VaultAccess
 import dev.myvault.core.session.VaultSession
@@ -38,6 +41,9 @@ import dev.myvault.data.media.RoomMediaRepository
 import dev.myvault.data.media.RoomObjectReferences
 import dev.myvault.data.media.SessionMediaLibrary
 import dev.myvault.data.media.StoreMediaFiles
+import dev.myvault.data.settings.RoomSettingsRepository
+import dev.myvault.data.settings.VaultPreferences
+import dev.myvault.data.settings.VaultStorageUsage
 import dev.myvault.data.thumbnail.BitmapThumbnailDecoder
 import dev.myvault.data.thumbnail.EncryptedThumbnailRenderer
 import dev.myvault.data.thumbnail.ThumbnailLoader
@@ -64,6 +70,7 @@ import java.io.File
  */
 class AppContainer(
     context: Context,
+    clock: BootClock? = null,
 ) {
     private val appContext = context.applicationContext
 
@@ -77,14 +84,41 @@ class AppContainer(
     private val keyManager =
         VaultKeyManager(keyDirectory, KeystoreSlotKeyStore(), biometricSlot = biometricSlot)
 
-    private val attempts =
-        PinAttemptLimiter(File(keyDirectory, PinAttemptLimiter.FILE_NAME), AndroidBootClock(appContext.contentResolver))
+    /** `elapsedRealtime` + boot count; replaceable by instrumented tests of the auto-lock deadline. */
+    private val bootClock: BootClock = clock ?: AndroidBootClock(appContext.contentResolver)
+
+    private val attempts = PinAttemptLimiter(File(keyDirectory, PinAttemptLimiter.FILE_NAME), bootClock)
 
     private val databaseOpener =
         VaultDatabaseOpener(appContext, VaultDatabaseFactory.defaultDatabaseFile(appContext))
 
+    /**
+     * Preferences are read while the session opens, before the gate shows the
+     * vault (ADR 0019, D2): the auto-lock time and gallery order are in memory
+     * by the first frame and the first `onStop`.
+     */
     val session: VaultSession<VaultDatabaseHandle> =
-        VaultSession(openDatabase = databaseOpener::open, closeScope = applicationScope)
+        VaultSession(
+            openDatabase = { keys ->
+                val handle = databaseOpener.open(keys)
+                try {
+                    preferences.load(RoomSettingsRepository(handle.database))
+                } catch (e: Throwable) {
+                    handle.close()
+                    throw e
+                }
+                handle
+            },
+            closeScope = applicationScope,
+        )
+
+    /** Auto-lock time and gallery order (ADR 0019, D2); written through the unlocked database. */
+    val preferences: VaultPreferences =
+        VaultPreferences(
+            repositoryOf = { session.databaseOrNull()?.let { RoomSettingsRepository(it.database) } },
+            scope = applicationScope,
+            onLoaded = { galleryOrder.restore(it.galleryOrder) },
+        )
 
     val vaultAccess =
         VaultAccess(
@@ -97,7 +131,32 @@ class AppContainer(
             scope = applicationScope,
         )
 
+    /** Grace period in the background, screen-off and return checks (ADR 0019, D1). */
+    val autoLock =
+        AutoLock(
+            clock = bootClock,
+            timeout = { preferences.autoLock.value },
+            isUnlocked = { session.isUnlocked.value },
+            lock = vaultAccess::lock,
+            screenOff = AndroidScreenOffSignal(appContext),
+            scope = applicationScope,
+        )
+
     private val storageLayout = VaultStorageLayout.default(appContext)
+
+    /** Counts and sizes for Settings > Armazenamento (ADR 0019), computed in IO. */
+    val storageUsage =
+        VaultStorageUsage(
+            counts = {
+                session
+                    .databaseOrNull()
+                    ?.database
+                    ?.mediaItemDao()
+                    ?.countByKind()
+                    ?.associate { it.kind to it.count }
+            },
+            root = storageLayout.root,
+        )
 
     /** Names with a write in progress; shared by the store and maintenance (ADR 0010, D3). */
     private val activeObjectNames = ActiveObjectNames()
@@ -144,8 +203,8 @@ class AppContainer(
     /** The media table of the unlocked session, for the gallery pager (ADR 0014, D1/D4). */
     val mediaLibrary = SessionMediaLibrary(session)
 
-    /** Gallery order, in memory for the life of the process (ADR 0014, D5). */
-    val galleryOrder = GalleryOrderStore()
+    /** Gallery order (ADR 0014, D5), restored at each unlock and persisted since M14 (ADR 0019, D2). */
+    val galleryOrder = GalleryOrderStore(persist = { preferences.persistGalleryOrder(it) })
 
     /** Full photos have their own owner and serialized decoder; never enter the thumbnail cache. */
     val photos: PhotoViewer<Bitmap> =

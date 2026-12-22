@@ -29,6 +29,9 @@
     <string name="lock_lockout">Muitas tentativas. Tente de novo em %1$s</string>
     <string name="lock_use_biometrics">Desbloquear com a digital</string>
     <string name="lock_biometric_error">Biometria indisponível agora. Use o PIN.</string>
+    <string name="lock_pin_change_in_progress">Uma troca de PIN estava em andamento. Se o PIN atual não funcionar, aguarde alguns segundos e use o novo.</string>
+    <string name="lock_pin_change_completed">A troca de PIN foi concluída. Use o novo PIN.</string>
+    <string name="lock_pin_change_not_completed">A troca de PIN não foi concluída. Use o PIN anterior.</string>
     <string name="lock_biometric_removed">A digital foi desativada porque as biometrias do aparelho mudaram. Use o PIN e ative-a de novo em Configurações.</string>
 
     <!-- Biometric prompt -->
@@ -178,7 +181,40 @@
     <string name="settings_biometrics_disabled">Digital desativada</string>
     <string name="settings_biometrics_failed">Não foi possível ativar a digital</string>
     <string name="settings_auto_lock">Bloqueio automático</string>
-    <string name="settings_coming_soon">Em breve</string>
+    <string name="settings_auto_lock_explanation">Tempo em segundo plano até o Vault exigir o PIN. Com a tela apagada, o Vault bloqueia na hora.</string>
+    <string name="settings_auto_lock_immediate">Imediatamente</string>
+    <string name="settings_auto_lock_30s">Após 30 segundos</string>
+    <string name="settings_auto_lock_1m">Após 1 minuto</string>
+    <string name="settings_auto_lock_5m">Após 5 minutos</string>
+    <string name="settings_auto_lock_failed">Não foi possível salvar o bloqueio automático</string>
+    <string name="settings_change_pin_summary">Exige o PIN atual</string>
+    <string name="settings_pin_change_current">Digite o PIN atual</string>
+    <string name="settings_pin_change_new">Digite o novo PIN</string>
+    <string name="settings_pin_change_confirm">Digite o novo PIN novamente</string>
+    <string name="settings_pin_change_changing">Alterando o PIN…</string>
+    <string name="settings_pin_change_wait">Protegendo as chaves. Isso leva alguns segundos.</string>
+    <string name="settings_pin_change_same">O novo PIN deve ser diferente do atual</string>
+    <string name="settings_pin_changed">PIN alterado</string>
+    <string name="settings_pin_change_failed">Não foi possível alterar o PIN. O PIN atual continua valendo.</string>
+    <string name="settings_section_storage">Armazenamento</string>
+    <string name="settings_storage_loading">Calculando…</string>
+    <string name="settings_storage_unavailable">Não foi possível calcular o armazenamento.</string>
+    <string name="settings_storage_photos">Fotos</string>
+    <string name="settings_storage_videos">Vídeos</string>
+    <string name="settings_storage_used">Espaço usado pelo Vault</string>
+    <string name="settings_storage_free">Espaço livre no aparelho</string>
+    <string name="settings_section_about">Sobre</string>
+    <string name="settings_version">Versão %1$s</string>
+    <string name="settings_about_no_backup">Não existe backup nem recuperação. Desinstalar o app, limpar os dados dele, resetar o aparelho, esquecer o PIN, perder as chaves protegidas pelo aparelho ou danificá-lo torna o conteúdo do Vault irrecuperável.</string>
+    <string name="settings_about_limits">Limites: o Vault protege o conteúdo em repouso e as telas contra capturas, mas não protege contra um aparelho com root, malware com privilégios ou extração física avançada. Excluir não garante apagamento físico no armazenamento flash, e excluir o original não remove cópias em nuvem, lixeiras ou outros apps.</string>
+    <string name="settings_licenses">Licenças</string>
+    <string name="settings_licenses_summary">Componentes de terceiros e seus avisos</string>
+    <string name="licenses_title">Licenças</string>
+    <string name="licenses_back">Voltar</string>
+    <string name="licenses_error">Não foi possível abrir os textos das licenças.</string>
+    <string name="licenses_components">Componentes</string>
+    <string name="licenses_apache">Apache License 2.0</string>
+    <string name="licenses_sqlcipher">SQLCipher Community Edition (licença estilo BSD)</string>
   <!-- Image viewer -->
   <string name="viewer_close">Fechar</string>
   <string name="viewer_previous">Foto anterior</string>

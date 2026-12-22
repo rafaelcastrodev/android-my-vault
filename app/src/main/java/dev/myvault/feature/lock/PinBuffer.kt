@@ -36,6 +36,12 @@ class PinBuffer {
         }
     }
 
+    /** Copies the complete entry into a [Pin] and keeps the buffer (PIN change, ADR 0019). */
+    fun copyPin(): Pin {
+        check(isComplete) { "PIN incomplete" }
+        return Pin.of(digits)
+    }
+
     /** Constant-time comparison of two complete entries. */
     fun matches(other: PinBuffer): Boolean {
         if (!isComplete || !other.isComplete) return false

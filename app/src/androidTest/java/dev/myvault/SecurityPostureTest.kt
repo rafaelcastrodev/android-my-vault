@@ -58,6 +58,28 @@ class SecurityPostureTest {
         assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.WAKE_LOCK))
     }
 
+    /** ADR 0019, D6: normal permission behind Window.setHideOverlayWindows. */
+    @Test
+    fun hideOverlayWindowsIsRequestedAndGranted() {
+        assertTrue(Manifest.permission.HIDE_OVERLAY_WINDOWS in requestedPermissions())
+        assertEquals(
+            PackageManager.PERMISSION_GRANTED,
+            context.checkSelfPermission(Manifest.permission.HIDE_OVERLAY_WINDOWS),
+        )
+    }
+
+    /** The whole allowlist of the build check (ADR 0001, ADR 0009, ADR 0019). */
+    @Test
+    fun onlyAllowlistedPermissionsAreRequested() {
+        val allowed =
+            setOf(
+                Manifest.permission.USE_BIOMETRIC,
+                Manifest.permission.HIDE_OVERLAY_WINDOWS,
+                "${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+            )
+        assertEquals(emptyList<String>(), requestedPermissions().filter { it !in allowed })
+    }
+
     @Test
     fun backupIsDisabled() {
         assertEquals(0, context.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)

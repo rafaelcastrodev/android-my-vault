@@ -206,15 +206,16 @@ Leitura:
 SQLCipher Community Edition, licença "BSD-style" (URL declarada no POM:
 `https://www.zetetic.net/sqlcipher/license/`; termos verificados em
 2026-12-17): exige atribuição e reprodução do aviso de licença na interface
-e/ou nos materiais do app. Registrado no README; exibição no app fica para o
-M14.
+e/ou nos materiais do app. Registrado no README; exibido no app desde o M14
+(tela "Licenças", ADR 0019, D4).
 
 ## Consequências
 
 - Uma conexão só: leituras esperam escritas. Reavaliar WAL no M9 se a
   paginação sofrer, garantindo `foreign_keys` em todas as conexões.
-- O APK de release passa a incluir `libsqlcipher.so` para quatro ABIs
-  (~7,8 MB descompactados); restringir ABIs é decisão de build do M14/M15.
+- O APK de release passava a incluir `libsqlcipher.so` para quatro ABIs
+  (~7,8 MB descompactados). Desde o M14, o release só inclui `arm64-v8a`
+  (ADR 0019, D5).
 - Mudanças de esquema exigem migração Room testada com `MigrationTestHelper`
   sob SQLCipher (regra 16 da spec); o esquema atual é validado por teste.
 - **Esquema v2 (M6, ADR 0011):** `media_items.contentSha256` com índice único,
@@ -226,3 +227,7 @@ M14.
   mesma transação; os arquivos são apagados depois do commit. A FK
   `import_operations.mediaItemId … ON DELETE SET NULL` anula a referência.
   Esquema v2 mantido, sem migração.
+- **Esquema v3 (M14, ADR 0019, D2):** tabela `app_settings(key TEXT PRIMARY
+  KEY, value TEXT)` para o tempo de bloqueio e a ordem da galeria. A migração
+  `MIGRATION_2_3` só cria a tabela. Ela é testada com `MigrationTestHelper`
+  (2→3 e 1→3) e abrindo um banco v2 real pela fábrica de produção.

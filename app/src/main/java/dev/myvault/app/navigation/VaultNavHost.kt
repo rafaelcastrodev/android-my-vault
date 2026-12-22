@@ -25,6 +25,7 @@ import coil3.ImageLoader
 import dev.myvault.feature.folders.FolderContentRoute
 import dev.myvault.feature.folders.FoldersRoute
 import dev.myvault.feature.gallery.GalleryRoute
+import dev.myvault.feature.settings.LicensesRoute
 import dev.myvault.feature.settings.SettingsRoute
 import dev.myvault.feature.video.PlayerRoute
 import dev.myvault.feature.viewer.ViewerRoute
@@ -109,7 +110,10 @@ fun VaultNavHost(
                             onOpenVideo = navigator::openVideo,
                         )
                     }
-                    entry<VaultRoute.Settings> { SettingsRoute(onLock = onLock) }
+                    entry<VaultRoute.Settings> {
+                        SettingsRoute(onLock = onLock, onOpenLicenses = navigator::openLicenses)
+                    }
+                    entry<VaultRoute.Licenses> { LicensesRoute(onBack = { navigator.goBack() }) }
                     entry<VaultRoute.Viewer>(clazzContentKey = { "viewer" }) {
                         ViewerRoute(it.initial, it.order, it.scope, onClose = { navigator.goBack() }, onLock = onLock)
                     }

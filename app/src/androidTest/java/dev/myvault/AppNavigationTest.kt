@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.myvault.app.navigation.TopLevelDestination
 import dev.myvault.app.navigation.VaultNavTags
@@ -18,6 +19,7 @@ import dev.myvault.core.designsystem.component.PinInputDefaults
 import dev.myvault.core.designsystem.component.PinInputTags
 import dev.myvault.core.designsystem.component.StatusStateTags
 import dev.myvault.feature.lock.LockScreenTags
+import dev.myvault.feature.settings.LicensesTags
 import dev.myvault.feature.settings.SettingsTags
 import dev.myvault.testing.VaultTestRule
 import dev.myvault.testing.typePin
@@ -148,6 +150,28 @@ class AppNavigationTest {
         unlock()
         navItem(TopLevelDestination.GALLERY).assertIsSelected()
         composeRule.onNodeWithTag(SettingsTags.LOCK_NOW).assertDoesNotExist()
+    }
+
+    /** M14: storage summary, version and the licenses screen, with back to Settings. */
+    @Test
+    fun settingsShowStorageVersionAndLicenses() {
+        unlock()
+        navItem(TopLevelDestination.SETTINGS).performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodes(hasTestTag(SettingsTags.STORAGE)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(SettingsTags.LIST).performScrollToNode(hasTestTag(SettingsTags.VERSION))
+        composeRule.onNodeWithText(BuildConfig.VERSION_NAME, substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(SettingsTags.LIST).performScrollToNode(hasTestTag(SettingsTags.LICENSES))
+        composeRule.onNodeWithTag(SettingsTags.LICENSES).performClick()
+        composeRule.waitForTag(LicensesTags.COMPONENTS)
+        composeRule.onNodeWithText("net.zetetic:sqlcipher-android", substring = true).assertExists()
+        navItem(TopLevelDestination.SETTINGS).assertIsSelected()
+        composeRule.onNodeWithTag(SettingsTags.LIST).assertDoesNotExist()
+
+        pressBack()
+        composeRule.waitForTag(SettingsTags.LIST)
+        navItem(TopLevelDestination.SETTINGS).assertIsSelected()
     }
 
     @Test

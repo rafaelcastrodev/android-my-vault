@@ -9,6 +9,7 @@ import dev.myvault.core.security.Pin
 import dev.myvault.core.session.BiometricUnlockPreparation
 import dev.myvault.core.session.BiometricUnlockResult
 import dev.myvault.core.session.LockGateway
+import dev.myvault.core.session.PinChangeNotice
 import dev.myvault.core.session.PinUnlockResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,8 @@ data class LockUiState(
     val biometricEnabled: Boolean = false,
     /** `K_bio` was invalidated and the slot removed: shown once (D5). */
     val biometricRemoved: Boolean = false,
+    /** The app locked during a PIN change (ADR 0019): which PIN is valid. */
+    val pinChangeNotice: PinChangeNotice? = null,
 ) {
     val keypadEnabled: Boolean get() = !verifying && lockoutSeconds == 0L
 }
@@ -65,6 +68,9 @@ class LockViewModel(
     init {
         reset()
         viewModelScope.launch { gateway.lockEvents.drop(1).collect { reset() } }
+        viewModelScope.launch {
+            gateway.pinChangeNotice.collect { notice -> mutableUiState.update { it.copy(pinChangeNotice = notice) } }
+        }
     }
 
     /** The lock screen is visible and the device unlocked: prepare biometrics, prompting once per lock. */

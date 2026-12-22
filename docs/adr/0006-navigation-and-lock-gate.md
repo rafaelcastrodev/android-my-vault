@@ -50,7 +50,13 @@ salvo.
   dígitos sem receber os valores) pela verificação do ADR 0003 e adiciona
   bloqueio automático e `FLAG_SECURE`.
 - Nenhum dado sensível deve ir para `rememberSaveable`/`SavedStateHandle`: o
-  Bundle de estado salvo sai do processo (system_server). Revisar no M14.
+  Bundle de estado salvo sai do processo (system_server). Revisado no M14
+  (ADR 0019):
+  - `rememberSaveable` só guarda `PlayerChrome` (dois booleanos);
+  - nenhum `SavedStateHandle`;
+  - as chaves das entradas do Navigation 3 são opacas (`toString` fixo nas
+    rotas com dados);
+  - a pilha fica só em memória.
 
 ## Alterações do M4 (ADR 0009)
 
@@ -68,3 +74,11 @@ salvo.
   composto por vez, como antes.
 - O placeholder do `LockViewModel` foi substituído pela verificação real.
   `FLAG_SECURE` e o bloqueio automático estão ativos.
+
+## Alterações do M14 (ADR 0019)
+
+- Rota `Licenses` acima de `Settings` (abre só a partir de Configurações; a
+  barra de navegação continua com Configurações selecionada).
+- O bloqueio em `onStop` passa a respeitar o tempo escolhido (ADR 0019, D1).
+  O portão é o mesmo; `AutoLock.onStart` roda antes de `super.onStart()`,
+  então um prazo vencido bloqueia antes do primeiro frame.

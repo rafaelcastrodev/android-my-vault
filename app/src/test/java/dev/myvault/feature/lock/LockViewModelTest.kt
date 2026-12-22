@@ -2,6 +2,7 @@ package dev.myvault.feature.lock
 
 import dev.myvault.core.session.BiometricUnlockPreparation
 import dev.myvault.core.session.BiometricUnlockResult
+import dev.myvault.core.session.PinChangeNotice
 import dev.myvault.core.session.PinUnlockResult
 import dev.myvault.testing.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
@@ -249,5 +250,19 @@ class LockViewModelTest {
             viewModel.type("802613")
             runCurrent()
             assertEquals(listOf("802613"), gateway.pins)
+        }
+
+    @Test
+    fun pinChangeNoticeIsShownWhileTheGatewayHasOne() =
+        runTest(main.dispatcher) {
+            val viewModel = LockViewModel(gateway)
+            runCurrent()
+            assertNull(viewModel.uiState.value.pinChangeNotice)
+            gateway.pinChangeNotice.value = PinChangeNotice.COMPLETED
+            runCurrent()
+            assertEquals(PinChangeNotice.COMPLETED, viewModel.uiState.value.pinChangeNotice)
+            gateway.pinChangeNotice.value = null
+            runCurrent()
+            assertNull(viewModel.uiState.value.pinChangeNotice)
         }
 }

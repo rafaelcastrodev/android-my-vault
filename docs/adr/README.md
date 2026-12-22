@@ -14,7 +14,7 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0006](0006-navigation-and-lock-gate.md) | Navegação e portão de bloqueio | Aceita | — |
 | [0007](0007-local-database-and-data-model.md) | Banco local: Room 3 + SQLCipher e modelo de dados | Aceita | — |
 | [0008](0008-crypto-vault-and-key-hierarchy.md) | Cofre criptográfico: formato, hierarquia de chaves e slot de PIN | Aceita | — |
-| [0009](0009-pin-biometrics-and-lock.md) | PIN, biometria e bloqueio | Aceita | — |
+| [0009](0009-pin-biometrics-and-lock.md) | PIN, biometria e bloqueio | Aceita | D2 substituída pelo ADR 0019 |
 | [0010](0010-private-object-storage.md) | Armazenamento privado e gerenciador de objetos cifrados | Aceita | — |
 | [0011](0011-single-media-import.md) | Importação de uma mídia (vertical slice) | Aceita | — |
 | [0012](0012-authorized-original-deletion.md) | Exclusão autorizada do original | Aceita | — |
@@ -24,3 +24,4 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0016](0016-video-player.md) | Player de vídeo com streaming criptográfico | Aceita | — |
 | [0017](0017-folders-and-library-management.md) | Pastas e gerenciamento da biblioteca | Aceita | — |
 | [0018](0018-vault-item-deletion.md) | Exclusão de itens do Vault e manutenção | Aceita | — |
+| [0019](0019-settings-hardening-and-privacy.md) | Configurações, hardening e privacidade | Aceita | Substitui a D2 do ADR 0009 |

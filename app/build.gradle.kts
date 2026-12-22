@@ -35,6 +35,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // Single device, arm64 only (ADR 0019, D5); debug keeps every ABI for emulators.
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
         }
     }
 
@@ -45,6 +49,14 @@ android {
 
     buildFeatures {
         compose = true
+        // Version shown in Settings > Sobre without a PackageManager call (ADR 0019).
+        buildConfig = true
+    }
+
+    // No dependency metadata block signed into the APK/AAB (ADR 0019): nothing is uploaded to a store.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     lint {
@@ -54,6 +66,8 @@ android {
         // Version-freshness checks query remote repositories and are handled
         // manually when updating the version catalog.
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+        // The release ships arm64-v8a only, for the single target phone (ADR 0019, D5).
+        disable += "ChromeOsAbiSupport"
     }
 }
 
@@ -137,7 +151,7 @@ abstract class VerifyManifestPrivacyTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val mergedManifest: RegularFileProperty
 
-    /** Every requested permission must be in this set (ADR 0009: only USE_BIOMETRIC was added in M4). */
+    /** Every requested permission must be in this set (ADR 0009: USE_BIOMETRIC; ADR 0019: HIDE_OVERLAY_WINDOWS). */
     @get:Input
     abstract val allowedPermissions: SetProperty<String>
 
@@ -199,6 +213,57 @@ abstract class VerifyManifestPrivacyTask : DefaultTask() {
     }
 }
 
+/**
+ * Fails when the variant's runtime classpath contains a library that is not
+ * listed in the in-app third-party notice (ADR 0019, D4): a new dependency
+ * must be added to `res/raw/third_party_components.txt` with its license
+ * before it can ship. Platforms (BOMs) and Kotlin Multiplatform root modules
+ * (which only redirect to the `-android`/`-jvm` artifact) carry no code and
+ * are skipped. Versions are not part of the check.
+ */
+abstract class VerifyThirdPartyNoticesTask : DefaultTask() {
+    @get:Input
+    abstract val libraries: SetProperty<String>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val notice: RegularFileProperty
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        val coordinate = Regex("^([A-Za-z0-9_.\\-]+:[A-Za-z0-9_.\\-]+)\\s")
+        val listed =
+            notice
+                .get()
+                .asFile
+                .readLines()
+                .mapNotNull { line -> coordinate.find(line)?.groupValues?.get(1) }
+                .toSet()
+        val shipped = libraries.get()
+        val missing = (shipped - listed).sorted()
+        val stale = (listed - shipped).sorted()
+        val reportFile = report.get().asFile
+        reportFile.parentFile.mkdirs()
+        reportFile.writeText(
+            buildString {
+                appendLine("libraries on the runtime classpath: ${shipped.size}")
+                appendLine("missing from the notice: ${missing.size}")
+                missing.forEach { appendLine("  $it") }
+                appendLine("listed but not shipped (informational): ${stale.size}")
+                stale.forEach { appendLine("  $it") }
+            },
+        )
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Libraries missing from res/raw/third_party_components.txt:\n" + missing.joinToString("\n"),
+            )
+        }
+    }
+}
+
 androidComponents {
     onVariants { variant ->
         val variantName = variant.name.replaceFirstChar { it.uppercase() }
@@ -211,6 +276,8 @@ androidComponents {
                 allowedPermissions.set(
                     setOf(
                         "android.permission.USE_BIOMETRIC",
+                        // Window.setHideOverlayWindows in MainActivity (ADR 0019, D6).
+                        "android.permission.HIDE_OVERLAY_WINDOWS",
                         // Signature permission that androidx.core declares for non-exported receivers.
                         "${variant.applicationId.get()}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
                     ),
@@ -221,5 +288,59 @@ androidComponents {
         tasks.configureEach {
             if (name == "assemble$variantName") dependsOn(verifyTask)
         }
+
+        if (variant.buildType == "release") {
+            val runtime = variant.runtimeConfiguration
+            val noticesTask =
+                tasks.register<VerifyThirdPartyNoticesTask>("verify${variantName}ThirdPartyNotices") {
+                    group = "verification"
+                    description = "Checks that every library shipped in ${variant.name} is in the in-app notice."
+                    libraries.set(
+                        runtime.incoming.resolutionResult.rootComponent.map { root ->
+                            collectComponents(root)
+                                .filter { component ->
+                                    val id = component.id
+                                    id is org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
+                                        component.variants.none { v ->
+                                            v.externalVariant.isPresent ||
+                                                v.attributes
+                                                    .getAttribute(
+                                                        org.gradle.api.attributes.Attribute.of(
+                                                            "org.gradle.category",
+                                                            String::class.java,
+                                                        ),
+                                                    )?.let { it == "platform" || it == "enforced-platform" } == true
+                                        }
+                                }.map { component ->
+                                    (component.id as org.gradle.api.artifacts.component.ModuleComponentIdentifier)
+                                        .moduleIdentifier
+                                        .toString()
+                                }.toSet()
+                        },
+                    )
+                    notice.set(layout.projectDirectory.file("src/main/res/raw/third_party_components.txt"))
+                    report.set(layout.buildDirectory.file("reports/third-party/${variant.name}.txt"))
+                }
+            tasks.named("check") { dependsOn(noticesTask) }
+            tasks.configureEach {
+                if (name == "assemble$variantName") dependsOn(noticesTask)
+            }
+        }
     }
+}
+
+/** Every component reachable from [root] in a resolved graph. */
+fun collectComponents(
+    root: org.gradle.api.artifacts.result.ResolvedComponentResult,
+): Sequence<org.gradle.api.artifacts.result.ResolvedComponentResult> {
+    val seen = linkedSetOf<org.gradle.api.artifacts.result.ResolvedComponentResult>()
+    val queue = ArrayDeque(listOf(root))
+    while (queue.isNotEmpty()) {
+        val next = queue.removeFirst()
+        if (!seen.add(next)) continue
+        next.dependencies
+            .filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>()
+            .forEach { queue.addLast(it.selected) }
+    }
+    return seen.asSequence()
 }

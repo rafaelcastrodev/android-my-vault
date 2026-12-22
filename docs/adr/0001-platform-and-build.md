@@ -25,7 +25,7 @@ nas exigências atuais da Play Store, versões estáveis e módulo único.
 | Formatação | Spotless 8.12.0 + ktlint 1.8.0 (`ktlint_official`) | |
 | Lint | Android Lint com `warningsAsErrors`; checks de versão remota desabilitados | Evita falha por consulta de rede |
 | Kotlin warnings | `allWarningsAsErrors = true` | |
-| Release | R8 (`isMinifyEnabled`, `isShrinkResources`); revisão de regras no M14 | |
+| Release | R8 (`isMinifyEnabled`, `isShrinkResources`); só `arm64-v8a`; R8 remove `android.util.Log`; sem `dependenciesInfo` | Revisado no M14 (ADR 0019, D5) |
 
 ## Guardas de privacidade no build
 
@@ -35,6 +35,17 @@ nas exigências atuais da Play Store, versões estáveis e módulo único.
   `dataExtractionRules`. Testado negativamente injetando `INTERNET`.
 - `SecurityPostureTest` (instrumentado) confere no aparelho permissões
   solicitadas e a flag `FLAG_ALLOW_BACKUP`.
+- **M14 (ADR 0019):**
+  - a allowlist de permissões ganha `HIDE_OVERLAY_WINDOWS` (D6);
+  - `verifyReleaseThirdPartyNotices` (dependência de `check` e `assemble`)
+    falha se o release embarcar componente fora de
+    `res/raw/third_party_components.txt` (D4);
+  - `dependenciesInfo` desligado no APK e no bundle;
+  - `abiFilters "arm64-v8a"` só no release, com o lint
+    `ChromeOsAbiSupport` desativado;
+  - regras R8 em `proguard-rules.pro` removem as chamadas de
+    `android.util.Log` e do wrapper de log do Media3, conferido com
+    `dexdump` (D5).
 
 ## Backup e transferência
 
@@ -47,7 +58,9 @@ nas exigências atuais da Play Store, versões estáveis e módulo único.
   `noBackupFilesDir`, que a documentação declara excluído de todos os modos
   (ADR 0004).
 - Não verificado: comportamento efetivo de D2D no aparelho (exige segundo
-  aparelho). Revisar no M14.
+  aparelho). Revisado no M14 (ADR 0019): continua não verificado. No
+  aparelho, `bmgr backupnow dev.myvault` responde "Backup is not allowed"
+  (`BackupAndOverlayTest`).
 
 ## Consequências
 

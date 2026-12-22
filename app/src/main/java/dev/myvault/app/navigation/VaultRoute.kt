@@ -23,6 +23,9 @@ sealed interface VaultRoute {
 
     data object Settings : VaultRoute
 
+    /** Third-party notices, above Settings (ADR 0019, D4); static text only. */
+    data object Licenses : VaultRoute
+
     /** [scope] limits previous/next to the listing the photo was opened from (ADR 0017, D4). */
     class Viewer(
         val initial: PhotoRef,

@@ -12,6 +12,7 @@ import dev.myvault.core.security.VaultKeyManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,13 +46,20 @@ class VaultAccess(
 ) : SessionGateway,
     LockGateway,
     SetupGateway,
-    BiometricSettingsGateway {
+    BiometricSettingsGateway,
+    PinChangeGateway {
     private enum class Presence { UNKNOWN, ABSENT, PRESENT, UNRECOVERABLE }
 
     private val guard = Any()
     private var presence = Presence.UNKNOWN
     private var setupOpen = false
     private var pendingPayload: ByteArray? = null
+
+    /** Current PIN verified for a change (ADR 0019, D3); wiped by [lock], cancel and the change. */
+    private var pendingCurrentPin: Pin? = null
+    private var pinChangeRunning = false
+    private val mutablePinChangeNotice = MutableStateFlow<PinChangeNotice?>(null)
+    override val pinChangeNotice: StateFlow<PinChangeNotice?> = mutablePinChangeNotice.asStateFlow()
 
     /** Serializes presence detection and creation, so a stale detection never overwrites a creation. */
     private val presenceMutex = Mutex()
@@ -78,6 +86,9 @@ class VaultAccess(
             setupOpen = false
             pendingPayload?.fill(0)
             pendingPayload = null
+            pendingCurrentPin?.wipe()
+            pendingCurrentPin = null
+            if (pinChangeRunning) mutablePinChangeNotice.value = PinChangeNotice.IN_PROGRESS
         }
         publish()
     }
@@ -146,7 +157,7 @@ class VaultAccess(
 
                     is PinAttemptLimiter.Outcome.Success -> {
                         when (openSession(generation, outcome.value)) {
-                            Opened.OPENED -> PinUnlockResult.Unlocked
+                            Opened.OPENED -> PinUnlockResult.Unlocked.also { clearPinChangeNotice() }
                             Opened.SUPERSEDED -> PinUnlockResult.Superseded
                             Opened.FAILED -> PinUnlockResult.Failed
                         }
@@ -207,7 +218,7 @@ class VaultAccess(
                 val keys = keyManager.keysFromPayload(payload)
                 attempts.recordSuccess()
                 when (openSession(preparation.generation, keys)) {
-                    Opened.OPENED -> BiometricUnlockResult.Unlocked
+                    Opened.OPENED -> BiometricUnlockResult.Unlocked.also { clearPinChangeNotice() }
                     Opened.SUPERSEDED -> BiometricUnlockResult.Superseded
                     Opened.FAILED -> BiometricUnlockResult.Failed
                 }
@@ -289,6 +300,134 @@ class VaultAccess(
 
     override suspend fun disableBiometrics() {
         detached { biometricSlot.disable() }
+    }
+
+    // endregion
+
+    // region PIN change (ADR 0019, D3)
+
+    override suspend fun verifyCurrentPin(pin: Pin): PinCheck =
+        detached {
+            try {
+                val generation = session.currentGeneration()
+                when (val outcome = attempts.attempt { keyManager.unlock(pin).close() }) {
+                    is PinAttemptLimiter.Outcome.Throttled -> {
+                        PinCheck.Throttled(outcome.remainingMs)
+                    }
+
+                    is PinAttemptLimiter.Outcome.WrongPin -> {
+                        PinCheck.WrongPin(outcome.lockoutMs)
+                    }
+
+                    is PinAttemptLimiter.Outcome.Success -> {
+                        val kept = Pin.of(pin.chars())
+                        val accepted =
+                            synchronized(guard) {
+                                if (session.currentGeneration() != generation || !session.isUnlocked.value) {
+                                    false
+                                } else {
+                                    pendingCurrentPin?.wipe()
+                                    pendingCurrentPin = kept
+                                    true
+                                }
+                            }
+                        if (accepted) {
+                            PinCheck.Verified
+                        } else {
+                            kept.wipe()
+                            PinCheck.Failed
+                        }
+                    }
+                }
+            } catch (e: VaultKeyException) {
+                handleKeyFailure(e)
+                PinCheck.Failed
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                PinCheck.Failed
+            } finally {
+                pin.wipe()
+            }
+        }
+
+    override fun isCurrentPin(candidate: Pin): Boolean =
+        synchronized(guard) { pendingCurrentPin?.let { sameDigits(it, candidate) } ?: false }
+
+    override suspend fun changePin(newPin: Pin): PinChangeResult =
+        detached {
+            val current =
+                synchronized(guard) {
+                    val pending = pendingCurrentPin
+                    when {
+                        pending == null -> {
+                            null
+                        }
+
+                        sameDigits(pending, newPin) -> {
+                            newPin.wipe()
+                            return@detached PinChangeResult.SAME_PIN
+                        }
+
+                        else -> {
+                            pendingCurrentPin = null
+                            pinChangeRunning = true
+                            pending
+                        }
+                    }
+                }
+            if (current == null) {
+                newPin.wipe()
+                return@detached PinChangeResult.NOT_VERIFIED
+            }
+            var changed = false
+            try {
+                // Never abandoned half-way: the slot write is atomic and the outcome is reported.
+                withContext(NonCancellable) { keyManager.changePin(current, newPin) }
+                changed = true
+                PinChangeResult.CHANGED
+            } catch (e: VaultKeyException) {
+                handleKeyFailure(e)
+                PinChangeResult.FAILED
+            } catch (_: Exception) {
+                PinChangeResult.FAILED
+            } finally {
+                current.wipe()
+                newPin.wipe()
+                synchronized(guard) {
+                    pinChangeRunning = false
+                    if (mutablePinChangeNotice.value == PinChangeNotice.IN_PROGRESS) {
+                        mutablePinChangeNotice.value =
+                            if (changed) PinChangeNotice.COMPLETED else PinChangeNotice.NOT_COMPLETED
+                    }
+                }
+            }
+        }
+
+    override fun cancelPinChange() {
+        synchronized(guard) {
+            pendingCurrentPin?.wipe()
+            pendingCurrentPin = null
+        }
+    }
+
+    private fun clearPinChangeNotice() {
+        synchronized(guard) {
+            if (!pinChangeRunning) mutablePinChangeNotice.value = null
+        }
+    }
+
+    /** Constant-time comparison of two PINs of the same fixed length. */
+    private fun sameDigits(
+        first: Pin,
+        second: Pin,
+    ): Boolean {
+        val a = first.chars()
+        val b = second.chars()
+        if (a.size != b.size) return false
+        var difference = 0
+        for (index in a.indices) difference = difference or (a[index].code xor b[index].code)
+        return difference == 0
     }
 
     // endregion

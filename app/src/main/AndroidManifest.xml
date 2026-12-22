@@ -20,6 +20,10 @@
         android:name="android.permission.WAKE_LOCK"
         tools:node="remove" />
 
+    <!-- Lets MainActivity hide non-system overlay windows while it is visible
+         (Window.setHideOverlayWindows, ADR 0019 D6). Normal permission. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+
     <application
         android:name=".VaultApplication"
         android:allowBackup="false"

@@ -12,6 +12,8 @@ import dev.myvault.core.crypto.VaultCryptoException
 import dev.myvault.core.database.VaultDatabaseOpener
 import dev.myvault.core.session.CreateResult
 import dev.myvault.core.session.GateState
+import dev.myvault.core.session.PinChangeResult
+import dev.myvault.core.session.PinCheck
 import dev.myvault.core.session.PinUnlockResult
 import dev.myvault.core.session.VaultAccess
 import dev.myvault.core.session.VaultSession
@@ -192,7 +194,8 @@ class SecretExposureTest {
 
     /**
      * M4: the whole access flow (create, open the database, lock, wrong PIN,
-     * attempt state, right PIN, biometric key generation) leaves no PIN,
+     * attempt state, right PIN, biometric key generation) and, since M14, a
+     * PIN change with the old PIN refused afterwards, leaves no PIN,
      * database key, keyset material or database content in logcat or in any
      * file of the app.
      */
@@ -223,7 +226,8 @@ class SecretExposureTest {
                 )
             access.refresh()
             withTimeout(5_000) { access.gateState.first { it == GateState.FIRST_ACCESS } }
-            val pins = listOf("730194", "730195")
+            // Current, wrong and new PIN of the change: none may leak.
+            val pins = listOf("730194", "730195", "468023")
 
             assertEquals(CreateResult.Created, access.createVault(Pin.of(pins[0].toCharArray())))
             val databaseKey = checkNotNull(session.withKeys { it.copyDatabaseKey() })
@@ -237,6 +241,13 @@ class SecretExposureTest {
             assertEquals(PinUnlockResult.WrongPin(0), access.unlockWithPin(Pin.of(pins[1].toCharArray())))
             assertEquals(PinUnlockResult.Unlocked, access.unlockWithPin(Pin.of(pins[0].toCharArray())))
             assertEquals(GateState.UNLOCKED, access.gateState.value)
+
+            // M14 (ADR 0019, D3): PIN change from settings, then both PINs are tried again.
+            assertEquals(PinCheck.Verified, access.verifyCurrentPin(Pin.of(pins[0].toCharArray())))
+            assertEquals(PinChangeResult.CHANGED, access.changePin(Pin.of(pins[2].toCharArray())))
+            access.lock()
+            assertEquals(PinUnlockResult.WrongPin(0), access.unlockWithPin(Pin.of(pins[0].toCharArray())))
+            assertEquals(PinUnlockResult.Unlocked, access.unlockWithPin(Pin.of(pins[2].toCharArray())))
             // Generates K_bio; the slot cannot be sealed without a fingerprint, so the enrollment is dropped.
             if (access.isBiometricAvailable()) biometricSlot.beginEnrollment()
             access.lock()

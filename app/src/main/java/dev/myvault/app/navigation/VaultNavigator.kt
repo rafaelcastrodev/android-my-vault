@@ -55,6 +55,12 @@ class VaultNavigator {
         mutableBackStack.value = mutableBackStack.value + VaultRoute.Player(video)
     }
 
+    /** Licenses open above Settings only (ADR 0019, D4). */
+    fun openLicenses() {
+        if (mutableBackStack.value.last() != VaultRoute.Settings) return
+        mutableBackStack.value = mutableBackStack.value + VaultRoute.Licenses
+    }
+
     fun selectTopLevel(destination: TopLevelDestination) {
         mutableBackStack.value =
             if (destination.route == startRoute) {

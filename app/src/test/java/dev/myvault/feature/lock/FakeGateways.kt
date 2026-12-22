@@ -8,6 +8,10 @@ import dev.myvault.core.session.BiometricUnlockResult
 import dev.myvault.core.session.CreateResult
 import dev.myvault.core.session.EnrollmentStart
 import dev.myvault.core.session.LockGateway
+import dev.myvault.core.session.PinChangeGateway
+import dev.myvault.core.session.PinChangeNotice
+import dev.myvault.core.session.PinChangeResult
+import dev.myvault.core.session.PinCheck
 import dev.myvault.core.session.PinUnlockResult
 import dev.myvault.core.session.SetupGateway
 import kotlinx.coroutines.CompletableDeferred
@@ -20,6 +24,7 @@ fun readyPreparation(cipher: Cipher = testCipher()) = BiometricUnlockPreparation
 
 class FakeLockGateway : LockGateway {
     override val lockEvents = MutableStateFlow(0L)
+    override val pinChangeNotice = MutableStateFlow<PinChangeNotice?>(null)
     var lockoutMs = 0L
     var pinResult: PinUnlockResult = PinUnlockResult.Unlocked
     var pinGate: CompletableDeferred<Unit>? = null
@@ -123,5 +128,50 @@ class FakeBiometricSettingsGateway : BiometricSettingsGateway {
 
     override fun cancelBiometricEnrollment() {
         cancelled++
+    }
+}
+
+class FakePinChangeGateway : PinChangeGateway {
+    var current = "802613"
+    var check: PinCheck = PinCheck.Verified
+    var checkGate: CompletableDeferred<Unit>? = null
+    var result: PinChangeResult? = null
+    var changeGate: CompletableDeferred<Unit>? = null
+    val checked = mutableListOf<String>()
+    val changedTo = mutableListOf<String>()
+    var verified = false
+    var cancelled = 0
+
+    override suspend fun verifyCurrentPin(pin: Pin): PinCheck {
+        checked += pin.digits()
+        pin.wipe()
+        checkGate?.await()
+        verified = check == PinCheck.Verified
+        return check
+    }
+
+    override fun isCurrentPin(candidate: Pin): Boolean = verified && candidate.digits() == current
+
+    override suspend fun changePin(newPin: Pin): PinChangeResult {
+        val digits = newPin.digits()
+        newPin.wipe()
+        changeGate?.await()
+        val outcome =
+            result ?: when {
+                !verified -> PinChangeResult.NOT_VERIFIED
+                digits == current -> PinChangeResult.SAME_PIN
+                else -> PinChangeResult.CHANGED
+            }
+        if (outcome == PinChangeResult.CHANGED) {
+            changedTo += digits
+            current = digits
+            verified = false
+        }
+        return outcome
+    }
+
+    override fun cancelPinChange() {
+        cancelled++
+        verified = false
     }
 }

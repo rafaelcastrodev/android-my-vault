@@ -104,6 +104,8 @@ só em memória: sobrevive a bloqueios e a trocas de tela e se perde com o
 processo. Padrão: mais recentes primeiro. Botão na barra superior
 (`swap_vert`) com descrição da ação ("Mostrar mais antigas primeiro" /
 "Mostrar mais recentes primeiro"). Persistência fica para o M14.
+**M14 (ADR 0019, D2):** a ordem é gravada em `app_settings` a cada troca e
+restaurada ao abrir a sessão (`GalleryOrderStore.restore`).
 
 ## D6 — Apresentação
 
@@ -234,4 +236,5 @@ cada, `tmp/`, `cache/` e `code_cache/` vazios.
 - O M12 reaproveita a fonte com `MediaScope.InFolder`/`Unfiled` (as
   consultas já são faixa de índice) e acrescenta contagens.
 - O M13 tem a invalidação pronta: excluir um item refaz a lista.
-- A ordem volta ao padrão quando o processo morre até o M14.
+- A ordem voltava ao padrão quando o processo morria; desde o M14 ela fica
+  no banco cifrado (ADR 0019).

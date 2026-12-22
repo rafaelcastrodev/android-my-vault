@@ -25,6 +25,11 @@ bloqueio na raiz da UI. Este ADR registra as decisões que faltavam.
 
 ## D2 — Bloqueio automático
 
+> **Substituída no M14 pela D1 do ADR 0019:** tempo configurável
+> ("Imediatamente", 30 s, 1 min, 5 min), tela apagada sempre bloqueia,
+> verificação do prazo em `onStart` antes do primeiro frame. "Imediatamente"
+> continua sendo o padrão e reproduz o comportamento abaixo.
+
 - `MainActivity.onStop` bloqueia imediatamente, exceto quando
   `isChangingConfigurations` (rotação).
 - Bloquear fecha o banco (fora da main thread) e zera as chaves na hora.
@@ -214,4 +219,5 @@ moto g86 5G (ZF525JVG7R), Android 17, 2026-12-17:
   levam a activity a `onStop` e hoje bloqueariam o app. Eles precisam de
   uma exceção aprovada no M6.
 - A troca de PIN (M14) deve usar `changePin`, que mantém o slot biométrico,
-  e passar pelo `PinAttemptLimiter`.
+  e passar pelo `PinAttemptLimiter`. Implementado assim no M14
+  (ADR 0019, D3).
