@@ -90,6 +90,17 @@ class VaultImageLoader(
 
     fun clearMemory() = memoryCache.clear()
 
+    /**
+     * Drops the decoded thumbnails of deleted items (ADR 0018, D5), whatever
+     * the size or generation they were cached under.
+     */
+    fun evict(itemIds: Set<String>) {
+        if (itemIds.isEmpty()) return
+        memoryCache.keys
+            .filter { ThumbnailKeyer.itemIdOf(it.key) in itemIds }
+            .forEach(memoryCache::remove)
+    }
+
     /** Any trim signal drops every decoded thumbnail (D3); they are rebuilt from `thumbs/` on demand. */
     fun onTrimMemory() = clearMemory()
 
@@ -126,13 +137,23 @@ private class SessionInterceptor(
     }
 }
 
-private class ThumbnailKeyer(
+internal class ThumbnailKeyer(
     private val session: VaultSession<*>,
 ) : Keyer<ThumbnailRef> {
     override fun key(
         data: ThumbnailRef,
         options: Options,
-    ): String = "thumbnail:${session.currentGeneration()}:${data.itemId}:${data.thumbnailName}"
+    ): String = "$PREFIX:${session.currentGeneration()}:${data.itemId}:${data.thumbnailName}"
+
+    companion object {
+        private const val PREFIX = "thumbnail"
+
+        /** The item id of a key made by [key]; `null` for any other key. */
+        fun itemIdOf(key: String): String? {
+            val parts = key.split(':')
+            return if (parts.size == 4 && parts[0] == PREFIX) parts[2] else null
+        }
+    }
 }
 
 private class ThumbnailFetcher(

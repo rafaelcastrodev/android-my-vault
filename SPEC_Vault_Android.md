@@ -937,6 +937,27 @@ Critérios de aceite: - Itens excluídos não aparecem mais. - Objetos
 associados são removidos do armazenamento privado. - Limpeza não remove
 arquivos referenciados. - UI reflete alterações imediatamente.
 
+> **Concluído (ADR 0018, decisões D1–D5 na opção A aprovadas em
+> 2026-12-22).** Exclusão permanente, sem lixeira: "Excluir" na barra de
+> seleção de "Todas as mídias", da pasta e de "Sem pasta" (a seleção é
+> limpa depois), no visualizador (próxima foto do escopo, senão a anterior,
+> senão fecha) e no player (libera o player e volta); itens `ERROR` também.
+> Confirmação com `SecureOn`, contagem ("Excluir esta mídia?" / "Excluir N
+> mídias?"), aviso de que não dá para desfazer e de que o flash não garante
+> apagamento físico. Uma transação apaga as linhas em lotes de 500 e devolve
+> os nomes físicos; depois, conteúdo e miniatura são apagados em
+> `NonCancellable`; falha ao apagar fica para a manutenção de órfãos, que é
+> re-armada para o próximo desbloqueio. Nunca há linha sem objeto. Um crash
+> entre o commit e o apagamento com a tabela vazia deixa o resíduo cifrado
+> mantido pela D4 do ADR 0010 até existir um registro. `MediaDeleter` recusa
+> enquanto o importador não está ocioso e bloqueia novas importações durante
+> a exclusão. Resultado em snackbar ("N mídias excluídas.", "…; alguns
+> arquivos serão removidos depois.", "Não foi possível excluir. Nada foi
+> alterado."); miniaturas excluídas saem do cache de memória. O bloqueio
+> descarta confirmação e seleção, mas não interrompe o apagamento de
+> arquivos de linhas já confirmadas. Esquema v2 e formato cifrado v1
+> preservados; informações de armazenamento ficam no M14.
+
 ### M14 --- Configurações, hardening e privacidade
 
 **Objetivo:** revisar a postura de segurança do app.

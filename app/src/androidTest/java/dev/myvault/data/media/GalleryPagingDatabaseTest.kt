@@ -188,7 +188,7 @@ class GalleryPagingDatabaseTest {
                 assertEquals(photos.getOrNull(index - 1)?.id, adjacent(SortOrder.NEWEST_FIRST, anchor))
             }
             val removed = photos[399]
-            repository.remove(removed.id)
+            repository.delete(listOf(removed.id))
             assertEquals(photos[400].id, adjacent(SortOrder.OLDEST_FIRST, removed))
             assertEquals(photos[398].id, adjacent(SortOrder.NEWEST_FIRST, removed))
         }
@@ -321,7 +321,7 @@ class GalleryPagingDatabaseTest {
                 }
             }
             awaitInvalidation("insert")
-            assertTrue(media.remove(before[90]))
+            assertEquals(1, media.delete(listOf(before[90])).size)
             awaitInvalidation("delete")
             assertEquals(5, media.move(before.subList(110, 115), folder.id))
             awaitInvalidation("move")

@@ -136,4 +136,51 @@ class UnlockMaintenanceTest {
             assertEquals(1, cancelled)
             assertEquals(2, runs)
         }
+
+    @Test
+    fun requestedPassRunsAgainAtTheNextUnlock() =
+        runTest {
+            val maintenance = maintenance { true }
+            unlock()
+            runCurrent()
+            assertEquals(1, runs)
+            maintenance.requestPass()
+            assertFalse(maintenance.isDone)
+            // Not in the current session: the request waits for the next unlock.
+            runCurrent()
+            assertEquals(1, runs)
+            lock()
+            unlock()
+            runCurrent()
+            assertEquals(2, runs)
+            assertTrue(maintenance.isDone)
+            lock()
+            unlock()
+            runCurrent()
+            assertEquals(2, runs)
+        }
+
+    @Test
+    fun requestDuringARunningPassIsNotConsumedByIt() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val maintenance =
+                maintenance {
+                    if (runs == 1) gate.await()
+                    true
+                }
+            unlock()
+            runCurrent()
+            assertEquals(1, runs)
+            maintenance.requestPass()
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(1, maintenance.completedPasses)
+            assertFalse(maintenance.isDone)
+            lock()
+            unlock()
+            runCurrent()
+            assertEquals(2, runs)
+            assertTrue(maintenance.isDone)
+        }
 }

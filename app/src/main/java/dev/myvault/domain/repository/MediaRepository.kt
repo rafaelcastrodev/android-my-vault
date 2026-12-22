@@ -1,5 +1,6 @@
 package dev.myvault.domain.repository
 
+import dev.myvault.domain.model.DeletedMedia
 import dev.myvault.domain.model.MediaCursor
 import dev.myvault.domain.model.MediaItem
 import dev.myvault.domain.model.MediaPage
@@ -43,8 +44,15 @@ interface MediaRepository {
         replacement: String,
     ): Boolean
 
-    /** Removes the metadata record. Returns false if absent. */
-    suspend fun remove(id: String): Boolean
+    /**
+     * Deletes the records of [ids] in one transaction, in chunks of 500 ids
+     * (ADR 0018, D1/D4), and returns the physical names they held, read in
+     * that transaction. Unknown ids are ignored. Removes no file: the caller
+     * unlinks the returned names after the commit, so no row ever points to
+     * a missing object. `import_operations.mediaItemId` becomes NULL through
+     * the foreign key. On failure nothing is deleted.
+     */
+    suspend fun delete(ids: Collection<String>): List<DeletedMedia>
 
     /**
      * Moves items by updating only their folder reference; no record is

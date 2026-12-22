@@ -39,9 +39,9 @@ do atraso. Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
 
 | Rota | Tela | Destino de topo | Observação |
 |---|---|---|---|
-| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias": grade paginada (M9, ADR 0014) com cabeçalho por mês, selo de vídeo e ícone de erro; fotos abrem o visualizador, vídeos abrem o player (M11). Toque longo entra em seleção múltipla com "Mover" (M12, ADR 0017). Barra superior: inverter a ordem e bloquear. FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`), com a prévia pela `VaultThumbnail` (M8, ADR 0013) |
-| `VaultRoute.Viewer(initial, order, scope)` | `ViewerRoute` / `ViewerScreen` | Galeria ou Pastas | Foto em tela cheia, sem barra/rail. Pinça/pan, anterior/próxima somente entre fotos do escopo (todas, uma pasta ou "Sem pasta"), "Mover para pasta", fechar/bloquear, carregamento/erro/nova tentativa (M10, ADR 0015; M12, ADR 0017) |
-| `VaultRoute.Player(video)` | `PlayerRoute` / `PlayerScreen` | Galeria | Um vídeo, sem barra/rail e sem anterior/próxima. Superfície, fechar/bloquear, reproduzir/pausar, seek com posição/duração, silenciar, tela cheia (abre em tela cheia; controles somem 2 s após o último toque durante a reprodução; toque no centro pausa e mostra controles e barras; fora do centro alterna os controles; reproduzir volta à tela cheia); carregando, "formato não suportado" e "não foi possível ler" (com nova tentativa); "Mover para pasta" (M11, ADR 0016; M12, ADR 0017) |
+| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias": grade paginada (M9, ADR 0014) com cabeçalho por mês, selo de vídeo e ícone de erro; fotos abrem o visualizador, vídeos abrem o player (M11). Toque longo entra em seleção múltipla com "Mover" (M12, ADR 0017) e "Excluir" (M13, ADR 0018). Barra superior: inverter a ordem e bloquear. FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`), com a prévia pela `VaultThumbnail` (M8, ADR 0013) |
+| `VaultRoute.Viewer(initial, order, scope)` | `ViewerRoute` / `ViewerScreen` | Galeria ou Pastas | Foto em tela cheia, sem barra/rail. Pinça/pan, anterior/próxima somente entre fotos do escopo (todas, uma pasta ou "Sem pasta"), "Mover para pasta", "Excluir" (mostra a próxima foto do escopo, senão a anterior, senão fecha), fechar/bloquear, carregamento/erro/nova tentativa (M10, ADR 0015; M12, ADR 0017; M13, ADR 0018) |
+| `VaultRoute.Player(video)` | `PlayerRoute` / `PlayerScreen` | Galeria | Um vídeo, sem barra/rail e sem anterior/próxima. Superfície, fechar/bloquear, reproduzir/pausar, seek com posição/duração, silenciar, tela cheia (abre em tela cheia; controles somem 2 s após o último toque durante a reprodução; toque no centro pausa e mostra controles e barras; fora do centro alterna os controles; reproduzir volta à tela cheia); carregando, "formato não suportado" e "não foi possível ler" (com nova tentativa); "Mover para pasta"; "Excluir" (pausa, confirma, libera o player e volta) (M11, ADR 0016; M12, ADR 0017; M13, ADR 0018) |
 | `VaultRoute.Folders` | `FoldersRoute` / `FoldersScreen` | Pastas | "Sem pasta" fixa e pastas por nome com contagem, paginadas; FAB "Nova pasta"; renomear/excluir no menu da linha (M12, ADR 0017) |
 | `VaultRoute.FolderContent(scope, token)` | `FolderContentRoute` / `GalleryScreen` | Pastas | Grade de uma pasta ou de "Sem pasta": escopo próprio, ordem global, título "nome (N)", voltar, renomear/excluir na barra (só pasta), seleção múltipla; sem importar. Fecha sozinha se a pasta deixa de existir (M12, ADR 0017) |
 | `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | "Bloquear agora" e toggle de biometria (ativar pede PIN atual + digital, numa tela de PIN dentro da rota); troca de PIN e tempo de bloqueio no M14 |
@@ -120,7 +120,8 @@ FolderContentRoute (viewModel key "folder-$token")
 
 Seleção (GalleryScreen, em qualquer escopo)
 ├── toque longo → startSelection; toque → toggle; voltar/fechar → clearSelection
-└── SelectionTopBar: SELECTION_CANCEL, SELECTION_TITLE ("N selecionados"), SELECTION_MOVE
+└── SelectionTopBar: SELECTION_CANCEL, SELECTION_TITLE ("N selecionados"), SELECTION_MOVE,
+                     SELECTION_DELETE (M13)
 
 MoveToFolderHost(FolderMover)   — galeria, pasta, visualizador (MoveToFolderViewModel), player
 └── ModalBottomSheet SecureOn (MoveSheetTags.SHEET): UNFILED, folder(id), NEW_FOLDER → diálogo → cria e move
@@ -137,6 +138,33 @@ MoveToFolderHost(FolderMover)   — galeria, pasta, visualizador (MoveToFolderVi
 - Chaves da lista e da folha: `OpaqueKeys` (números em memória), porque a
   chave de um item de lazy layout pode ir para o estado salvo.
 - Cada mudança de sessão limpa seleção, folha, diálogos e mensagens.
+
+## Exclusão de itens (M13, ADR 0018)
+
+```
+GalleryViewModel.deletion / DeleteMediaViewModel.deletion (visualizador, player)
+└── MediaDeletion: pending (IDs da confirmação), busy, outcome; reset() a cada mudança de sessão
+    └── AppContainer.mediaDeleter (MediaDeleter): trava do importador → DeleteMediaUseCase
+        (linhas numa transação, depois arquivos) → despejo do cache de miniaturas
+        → UnlockMaintenance.requestPass() se algum arquivo ficou
+
+DeleteMediaHost(MediaDeletion)
+├── DeleteMediaDialog SecureOn (DeleteMediaTags.DIALOG, CONFIRM, CANCEL)
+└── snackbar do resultado (grades); visualizador e player tratam o resultado na rota
+DeletionNoticesHost(AppContainer.deletionNotices) — grade da galeria e da pasta
+```
+
+- Galeria, pasta e "Sem pasta": `SELECTION_DELETE` na barra de seleção;
+  a seleção é limpa depois de excluir e mantida em falha ou recusa.
+- Visualizador (`ViewerTags.DELETE`): depois de excluir,
+  `ViewerViewModel.showAfterDeletion()` relê os vizinhos a partir do
+  cursor da foto excluída; sem foto, a rota fecha e a mensagem vai para
+  `DeletionNotices`.
+- Player (`PlayerTags.DELETE`): pausa ao abrir a confirmação; depois de
+  excluir, libera o player, fecha a rota e deixa a mensagem em
+  `DeletionNotices`.
+- O bloqueio descarta a confirmação, a seleção e as mensagens; arquivos de
+  linhas já confirmadas continuam sendo apagados.
 
 ## Player (M11, ADR 0016)
 
@@ -207,6 +235,6 @@ Test tags públicas: `StatusStateTags`, `PinInputTags`, `PinEntryTags`,
 `LockScreenTags`, `SetupTags`, `UnrecoverableTags`, `SettingsTags`,
 `VaultNavTags`, `VaultAppTags`, `GalleryTags`, `VaultThumbnailTags`, `ViewerTags`,
 `PlayerTags`, `FoldersTags`, `FolderContentTags`, `FolderDialogTags`,
-`MoveSheetTags`.
+`MoveSheetTags`, `DeleteMediaTags`.
 
 Strings de UI: `res/values/strings.xml` (pt-BR).

@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -56,8 +57,12 @@ import dev.myvault.core.designsystem.component.LoadingState
 import dev.myvault.data.viewer.PhotoRef
 import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
+import dev.myvault.feature.deletion.DeleteMediaHost
+import dev.myvault.feature.deletion.DeleteMediaViewModel
+import dev.myvault.feature.deletion.deleteMessageText
 import dev.myvault.feature.folders.MoveToFolderHost
 import dev.myvault.feature.folders.MoveToFolderViewModel
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 object ViewerTags {
@@ -67,12 +72,15 @@ object ViewerTags {
     const val NEXT = "viewer_next"
     const val CLOSE = "viewer_close"
     const val MOVE = "viewer_move"
+    const val DELETE = "viewer_delete"
 }
 
 /**
  * [scope] is the listing the photo was opened from: previous/next stay inside
  * it (ADR 0017, D4). "Mover" opens the folder sheet for the current photo,
- * which stays on screen after the move.
+ * which stays on screen after the move. "Excluir" asks and deletes it
+ * permanently (ADR 0018, D3): the next photo of the scope follows, else the
+ * previous one, else the viewer closes and the grid shows the result.
  */
 @Composable
 fun ViewerRoute(
@@ -90,8 +98,27 @@ fun ViewerRoute(
                 },
         )
     val moveModel: MoveToFolderViewModel = viewModel(factory = MoveToFolderViewModel.Factory)
+    val deleteModel: DeleteMediaViewModel = viewModel(factory = DeleteMediaViewModel.Factory)
     val snackbar = remember { SnackbarHostState() }
     val state by model.state.collectAsState()
+    val deleting by deleteModel.deletion.busy.collectAsState()
+    val outcome by deleteModel.deletion.outcome.collectAsState()
+    val outcomeText = deleteMessageText(outcome?.message)
+    val routeScope = rememberCoroutineScope()
+    LaunchedEffect(outcome) {
+        val current = outcome ?: return@LaunchedEffect
+        // Off this effect: consuming the outcome restarts it.
+        routeScope.launch {
+            if (current.deleted && !model.showAfterDeletion()) {
+                deleteModel.notices.post(current.message)
+                model.close()
+                onClose()
+            } else if (outcomeText != null) {
+                snackbar.showSnackbar(outcomeText)
+            }
+        }
+        deleteModel.deletion.consumeOutcome()
+    }
     BackHandler {
         model.close()
         onClose()
@@ -118,10 +145,13 @@ fun ViewerRoute(
                 onLock()
             },
             onMove = { state.ref?.id?.let { moveModel.mover.open(setOf(it)) } },
+            onDelete = { state.ref?.id?.let { deleteModel.deletion.request(setOf(it)) } },
+            deleting = deleting,
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
     }
     MoveToFolderHost(moveModel.mover, snackbar)
+    DeleteMediaHost(deleteModel.deletion, snackbar, showOutcome = false)
 }
 
 @Composable
@@ -133,6 +163,8 @@ fun ViewerScreen(
     onClose: () -> Unit,
     onLock: () -> Unit,
     onMove: () -> Unit = {},
+    onDelete: () -> Unit = {},
+    deleting: Boolean = false,
 ) {
     Column(
         Modifier
@@ -151,6 +183,11 @@ fun ViewerScreen(
                 enabled = state.ref != null,
                 modifier = Modifier.testTag(ViewerTags.MOVE),
             ) { Text(stringResource(R.string.move_to_folder)) }
+            TextButton(
+                onClick = onDelete,
+                enabled = state.ref != null && !deleting,
+                modifier = Modifier.testTag(ViewerTags.DELETE),
+            ) { Text(stringResource(R.string.delete_media_action)) }
             TextButton(onClick = onLock) { Text(stringResource(R.string.action_lock)) }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {

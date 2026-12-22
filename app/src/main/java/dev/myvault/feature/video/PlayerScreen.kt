@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,10 +56,14 @@ import dev.myvault.core.designsystem.component.LoadingState
 import dev.myvault.core.designsystem.component.VaultIcons
 import dev.myvault.data.video.VideoFailure
 import dev.myvault.data.video.VideoRef
+import dev.myvault.feature.deletion.DeleteMediaHost
+import dev.myvault.feature.deletion.DeleteMediaViewModel
+import dev.myvault.feature.deletion.deleteMessageText
 import dev.myvault.feature.folders.MoveToFolderHost
 import dev.myvault.feature.folders.MoveToFolderViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 object PlayerTags {
@@ -67,6 +72,7 @@ object PlayerTags {
     const val CLOSE = "player_close"
     const val LOCK = "player_lock"
     const val MOVE = "player_move"
+    const val DELETE = "player_delete"
     const val PLAY_PAUSE = "player_play_pause"
     const val MUTE = "player_mute"
     const val FULLSCREEN = "player_fullscreen"
@@ -82,7 +88,9 @@ object PlayerTags {
  * One video, in memory only (ADR 0016, D4). The player lives in the
  * entry's [PlayerViewModel]; back, close and lock release it before the
  * navigation fade. While shown, the volume keys drive the media stream and
- * the screen stays on during playback (no wake lock).
+ * the screen stays on during playback (no wake lock). "Excluir" pauses,
+ * asks and deletes the video permanently (ADR 0018, D3); once deleted the
+ * player is released, the route closes and the grid shows the result.
  */
 @Composable
 fun PlayerRoute(
@@ -98,8 +106,24 @@ fun PlayerRoute(
                 },
         )
     val moveModel: MoveToFolderViewModel = viewModel(factory = MoveToFolderViewModel.Factory)
+    val deleteModel: DeleteMediaViewModel = viewModel(factory = DeleteMediaViewModel.Factory)
     val snackbar = remember { SnackbarHostState() }
     val state by model.state.collectAsState()
+    val deleting by deleteModel.deletion.busy.collectAsState()
+    val outcome by deleteModel.deletion.outcome.collectAsState()
+    val outcomeText = deleteMessageText(outcome?.message)
+    val routeScope = rememberCoroutineScope()
+    LaunchedEffect(outcome) {
+        val current = outcome ?: return@LaunchedEffect
+        if (current.deleted) {
+            deleteModel.notices.post(current.message)
+            model.close()
+            onClose()
+        } else if (outcomeText != null) {
+            routeScope.launch { snackbar.showSnackbar(outcomeText) }
+        }
+        deleteModel.deletion.consumeOutcome()
+    }
     var chrome by rememberSaveable(stateSaver = PlayerChrome.Saver) { mutableStateOf(PlayerChrome()) }
     var touching by remember { mutableStateOf(false) }
     val player = state.player?.takeIf { state.failure == null }
@@ -141,11 +165,17 @@ fun PlayerRoute(
             onLock()
         },
         onMove = { moveModel.mover.open(setOf(video.id)) },
+        onDelete = {
+            player?.pause()
+            deleteModel.deletion.request(setOf(video.id))
+        },
+        deleting = deleting,
     )
     Box(Modifier.fillMaxSize()) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
     }
     MoveToFolderHost(moveModel.mover, snackbar)
+    DeleteMediaHost(deleteModel.deletion, snackbar, showOutcome = false)
 }
 
 @Composable
@@ -161,6 +191,8 @@ fun PlayerScreen(
     onClose: () -> Unit,
     onLock: () -> Unit,
     onMove: () -> Unit = {},
+    onDelete: () -> Unit = {},
+    deleting: Boolean = false,
 ) {
     val touchingChange by rememberUpdatedState(onTouchingChange)
     Box(
@@ -187,7 +219,7 @@ fun PlayerScreen(
         val overlay = chrome.overlayVisible(playable)
         if (playable) VideoContent(player, chrome, playing, onTapCenter, onTapOutsideCenter)
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            if (overlay) TopActions(onClose, onLock, onMove)
+            if (overlay) TopActions(onClose, onLock, onMove, onDelete, deleting)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     state.failure == VideoFailure.UNSUPPORTED -> {
@@ -228,6 +260,8 @@ private fun TopActions(
     onClose: () -> Unit,
     onLock: () -> Unit,
     onMove: () -> Unit,
+    onDelete: () -> Unit,
+    deleting: Boolean,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onClose, modifier = Modifier.testTag(PlayerTags.CLOSE)) {
@@ -240,6 +274,9 @@ private fun TopActions(
         Box(Modifier.weight(1f))
         TextButton(onClick = onMove, modifier = Modifier.testTag(PlayerTags.MOVE)) {
             Text(stringResource(R.string.move_to_folder))
+        }
+        TextButton(onClick = onDelete, enabled = !deleting, modifier = Modifier.testTag(PlayerTags.DELETE)) {
+            Text(stringResource(R.string.delete_media_action))
         }
         TextButton(onClick = onLock, modifier = Modifier.testTag(PlayerTags.LOCK)) {
             Text(stringResource(R.string.action_lock))

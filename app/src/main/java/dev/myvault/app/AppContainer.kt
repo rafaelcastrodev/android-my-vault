@@ -29,6 +29,7 @@ import dev.myvault.core.storage.VaultObjectStore
 import dev.myvault.core.storage.VaultStorageLayout
 import dev.myvault.data.media.AndroidThumbnailGenerator
 import dev.myvault.data.media.ContentMediaSource
+import dev.myvault.data.media.MediaDeleter
 import dev.myvault.data.media.MediaImporter
 import dev.myvault.data.media.MediaStoreOriginalDeletion
 import dev.myvault.data.media.ObjectReconciler
@@ -36,6 +37,7 @@ import dev.myvault.data.media.RoomImportCatalog
 import dev.myvault.data.media.RoomMediaRepository
 import dev.myvault.data.media.RoomObjectReferences
 import dev.myvault.data.media.SessionMediaLibrary
+import dev.myvault.data.media.StoreMediaFiles
 import dev.myvault.data.thumbnail.BitmapThumbnailDecoder
 import dev.myvault.data.thumbnail.EncryptedThumbnailRenderer
 import dev.myvault.data.thumbnail.ThumbnailLoader
@@ -46,10 +48,13 @@ import dev.myvault.data.viewer.BitmapPhotoDecoder
 import dev.myvault.data.viewer.PhotoBudget
 import dev.myvault.data.viewer.PhotoViewer
 import dev.myvault.data.viewer.SessionPhotoViewer
+import dev.myvault.feature.deletion.DeletionNotices
 import dev.myvault.feature.gallery.GalleryOrderStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -167,7 +172,10 @@ class AppContainer(
             importer.reconcileOperations()
         }
 
-    /** Orphan maintenance, once per process after the first unlock; cancelled by each lock. */
+    /**
+     * Orphan maintenance, once per process after the first unlock, again after a deletion
+     * that left files behind (ADR 0018, D5); cancelled by each lock.
+     */
     val storageMaintenance =
         UnlockMaintenance(session.isUnlocked, session.generations, applicationScope) {
             val handle = session.databaseOrNull() ?: return@UnlockMaintenance false
@@ -175,7 +183,23 @@ class AppContainer(
             true
         }
 
+    /**
+     * Vault item deletion (ADR 0018): refused while the importer is not idle,
+     * evicts the deleted thumbnails and re-arms orphan maintenance when a file stays behind.
+     */
+    val mediaDeleter =
+        MediaDeleter(
+            imports = importer,
+            files = StoreMediaFiles(objectStore),
+            onFilesPending = storageMaintenance::requestPass,
+            evictThumbnails = images::evict,
+        )
+
+    /** Deletion results that outlive the viewer or player that produced them; cleared at every lock. */
+    val deletionNotices = DeletionNotices()
+
     init {
+        applicationScope.launch { session.generations.drop(1).collect { deletionNotices.consume() } }
         storageMaintenance.start()
         importReconciliation.start()
     }

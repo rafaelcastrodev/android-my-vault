@@ -525,6 +525,33 @@ class MediaImporterTest {
 
     // endregion
 
+    // region Vault deletion gate (ADR 0018, D4)
+
+    @Test
+    fun deletionHoldMakesNewImportsBusyUntilReleased() {
+        addSource("content://picker/1", jpeg(1_000))
+        val hold = checkNotNull(importer.holdIdle())
+        assertEquals(StartResult.BUSY, startImport("content://picker/1"))
+        assertEquals(ImportState.Idle, importer.state.value)
+        hold.close()
+        hold.close()
+        import("content://picker/1")
+        assertEquals(1, items().size)
+    }
+
+    @Test
+    fun deletionIsRefusedWhileAnImportRunsOrItsResultIsOpen() {
+        addSource("content://picker/1", jpeg(1_000))
+        assertEquals(StartResult.STARTED, startImport("content://picker/1"))
+        assertNull(importer.holdIdle())
+        awaitResult()
+        assertNull("the result dialog is still open", importer.holdIdle())
+        importer.dismissResult()
+        importer.holdIdle().use { assertNotNull(it) }
+    }
+
+    // endregion
+
     // region Selection across locks (D3)
 
     @Test

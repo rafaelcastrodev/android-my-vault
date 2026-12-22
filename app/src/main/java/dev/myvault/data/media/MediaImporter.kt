@@ -40,6 +40,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Step shown by the import UI (spec 9.6). */
@@ -194,7 +195,7 @@ sealed interface ImportState {
 enum class StartResult {
     STARTED,
 
-    /** Another import is in progress, or the original of the last one is still being decided. */
+    /** Another import runs, the original of the last one is still being decided, or a vault deletion runs. */
     BUSY,
 
     /** The selection was made in an earlier session (the vault locked since) and is dropped (D3). */
@@ -271,7 +272,8 @@ class MediaImporter<H : AutoCloseable, R : Any>(
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val progressStepBytes: Long = PROGRESS_STEP_BYTES,
-) : MediaImportGateway<R> {
+) : MediaImportGateway<R>,
+    ImportIdleGate {
     private enum class CancelReason { USER, LOCK }
 
     private class Active(
@@ -317,6 +319,9 @@ class MediaImporter<H : AutoCloseable, R : Any>(
     /** The open offer; guarded by [guard]. */
     private var offer: Offer? = null
 
+    /** Vault deletions in progress (ADR 0018, D4); [start] answers BUSY while any is held. Guarded by [guard]. */
+    private var idleHolds = 0
+
     /** Serializes operation creation with reconciliation, so the reconciler never closes a fresh row. */
     private val operationMutex = Mutex()
 
@@ -334,7 +339,7 @@ class MediaImporter<H : AutoCloseable, R : Any>(
     ): StartResult =
         synchronized(guard) {
             // Busy is decided by the published state: the job publishes its result as its last step.
-            if (mutableState.value is ImportState.Running || offer != null) return StartResult.BUSY
+            if (mutableState.value is ImportState.Running || offer != null || idleHolds > 0) return StartResult.BUSY
             if (!session.isUnlocked.value || session.currentGeneration() != token) return StartResult.DISCARDED
             cancelReason = null
             committedResult = null
@@ -342,6 +347,17 @@ class MediaImporter<H : AutoCloseable, R : Any>(
             mutableState.value = ImportState.Running(ImportPhase.COPYING, 0, null, cancellable = true)
             job = scope.launch(dispatcher) { execute(uri, token) }
             StartResult.STARTED
+        }
+
+    override fun holdIdle(): AutoCloseable? =
+        synchronized(guard) {
+            // A finished result may still carry the offer to delete a duplicate's original (ADR 0012, D6).
+            if (mutableState.value !is ImportState.Idle || offer != null) return null
+            idleHolds++
+            val released = AtomicBoolean(false)
+            AutoCloseable {
+                if (released.compareAndSet(false, true)) synchronized(guard) { idleHolds-- }
+            }
         }
 
     override fun cancel() {

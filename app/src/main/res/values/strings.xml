@@ -155,6 +155,13 @@
     <string name="move_new_folder">Nova pasta…</string>
     <string name="move_folder_gone">A pasta escolhida não existe mais. Nada foi movido.</string>
     <string name="move_failed">Não foi possível mover. Nada foi alterado.</string>
+    <!-- Vault item deletion (M13, ADR 0018) -->
+    <string name="selection_delete">Excluir</string>
+    <string name="delete_media_action">Excluir</string>
+    <string name="delete_media_confirm">Excluir</string>
+    <string name="delete_media_none">Nenhuma mídia excluída. Os itens já não existiam.</string>
+    <string name="delete_media_failed">Não foi possível excluir. Nada foi alterado.</string>
+    <string name="delete_media_import_busy">Conclua a importação em andamento antes de excluir.</string>
 
     <!-- Settings -->
     <string name="settings_title">Configurações</string>
@@ -224,5 +231,26 @@
     <item quantity="one">%1$d item movido para %2$s.</item>
     <item quantity="many">%1$d itens movidos para %2$s.</item>
     <item quantity="other">%1$d itens movidos para %2$s.</item>
+  </plurals>
+  <!-- Plurals of vault item deletion (M13, ADR 0018) -->
+  <plurals name="delete_media_title">
+    <item quantity="one">Excluir esta mídia?</item>
+    <item quantity="many">Excluir %1$d mídias?</item>
+    <item quantity="other">Excluir %1$d mídias?</item>
+  </plurals>
+  <plurals name="delete_media_message">
+    <item quantity="one">A mídia e a miniatura saem do Vault de vez. Não é possível desfazer. O armazenamento flash do aparelho não garante o apagamento físico dos dados.</item>
+    <item quantity="many">As %1$d mídias e as miniaturas saem do Vault de vez. Não é possível desfazer. O armazenamento flash do aparelho não garante o apagamento físico dos dados.</item>
+    <item quantity="other">As %1$d mídias e as miniaturas saem do Vault de vez. Não é possível desfazer. O armazenamento flash do aparelho não garante o apagamento físico dos dados.</item>
+  </plurals>
+  <plurals name="delete_media_done">
+    <item quantity="one">%1$d mídia excluída.</item>
+    <item quantity="many">%1$d mídias excluídas.</item>
+    <item quantity="other">%1$d mídias excluídas.</item>
+  </plurals>
+  <plurals name="delete_media_done_pending">
+    <item quantity="one">%1$d mídia excluída; alguns arquivos serão removidos depois.</item>
+    <item quantity="many">%1$d mídias excluídas; alguns arquivos serão removidos depois.</item>
+    <item quantity="other">%1$d mídias excluídas; alguns arquivos serão removidos depois.</item>
   </plurals>
 </resources>

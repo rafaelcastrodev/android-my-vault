@@ -23,3 +23,4 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0015](0015-image-viewer.md) | Visualizador de imagens | Aceita | — |
 | [0016](0016-video-player.md) | Player de vídeo com streaming criptográfico | Aceita | — |
 | [0017](0017-folders-and-library-management.md) | Pastas e gerenciamento da biblioteca | Aceita | — |
+| [0018](0018-vault-item-deletion.md) | Exclusão de itens do Vault e manutenção | Aceita | — |

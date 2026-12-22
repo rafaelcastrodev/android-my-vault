@@ -21,6 +21,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * e.g. locked in between), is retried at the next unlock. The generation
  * is observed together with the unlocked flag, so a lock and unlock that
  * StateFlow conflates into one value still restarts the pass.
+ *
+ * [requestPass] re-arms a once-per-process task (ADR 0018, D5): the next
+ * unlock runs it again even after a completed pass.
  */
 class UnlockMaintenance(
     private val isUnlocked: StateFlow<Boolean>,
@@ -39,11 +42,28 @@ class UnlockMaintenance(
     var completedPasses: Int = 0
         private set
 
+    /** Bumped by [requestPass]; a pass completes the task only if no request arrived while it ran. */
+    private var requests = 0L
+    private val guard = Any()
+
+    /**
+     * Asks for one more pass at the next unlock, e.g. after a deletion left
+     * files behind. A pass already running when this is called does not
+     * count: it may have listed the directories before the request.
+     */
+    fun requestPass() {
+        synchronized(guard) {
+            requests++
+            isDone = false
+        }
+    }
+
     fun start(): Job =
         scope.launch {
             combine(isUnlocked, generations) { unlocked, generation -> unlocked to generation }
                 .collectLatest { (unlocked, _) ->
                     if (!unlocked || isDone) return@collectLatest
+                    val requested = synchronized(guard) { requests }
                     val completed =
                         try {
                             withContext(dispatcher) { task() }
@@ -55,7 +75,7 @@ class UnlockMaintenance(
                         }
                     if (completed) {
                         completedPasses++
-                        if (!everyUnlock) isDone = true
+                        if (!everyUnlock) synchronized(guard) { if (requests == requested) isDone = true }
                     }
                 }
         }

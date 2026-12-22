@@ -15,6 +15,13 @@ data class MediaObjectRow(
     val status: MediaStatus,
 )
 
+/** Physical names of a row about to be deleted (ADR 0018, D1). */
+data class MediaDeletionRow(
+    val id: String,
+    val objectName: String,
+    val thumbnailName: String?,
+)
+
 /**
  * Keyset page queries (ADR 0014, D1). The cursor is compared as a row value,
  * `(sortDate, id) < (?, ?)`, which SQLite (SQLCipher 4.22, SQLite 3.55)
@@ -126,8 +133,13 @@ interface MediaItemDao {
     @Query("SELECT * FROM media_items WHERE contentSha256 = :sha256")
     suspend fun findByContentSha256(sha256: ByteArray): MediaItemEntity?
 
-    @Query("DELETE FROM media_items WHERE id = :id")
-    suspend fun delete(id: String): Int
+    /** Physical names of [ids], read before deleting them (ADR 0018, D1); at most 500 per call. */
+    @Query("SELECT id, objectName, thumbnailName FROM media_items WHERE id IN (:ids)")
+    suspend fun deletionRows(ids: List<String>): List<MediaDeletionRow>
+
+    /** Deletes the rows of [ids]; at most 500 per call. Returns how many were deleted. */
+    @Query("DELETE FROM media_items WHERE id IN (:ids)")
+    suspend fun deleteIds(ids: List<String>): Int
 
     /** Which of [names] are referenced as `objectName`; at most 500 per call (bound-parameter limit). */
     @Query("SELECT objectName FROM media_items WHERE objectName IN (:names)")

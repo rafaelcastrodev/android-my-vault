@@ -1,5 +1,6 @@
 package dev.myvault.data.media
 
+import dev.myvault.domain.model.DeletedMedia
 import dev.myvault.domain.model.MediaCursor
 import dev.myvault.domain.model.MediaItem
 import dev.myvault.domain.model.MediaKind
@@ -96,7 +97,27 @@ class InMemoryMediaRepository : MediaRepository {
         return MediaPage(items, if (items.size == limit) MediaCursor(items.last().sortDate, items.last().id) else null)
     }
 
-    override suspend fun remove(id: String): Boolean = synchronized(rows) { rows.remove(id) != null }.also { onWrite() }
+    /** Thrown by [delete] while set; nothing is deleted, like a rolled-back transaction. */
+    @Volatile var deleteFailure: Exception? = null
+
+    /** Ids passed to each [delete] call, in order. */
+    val deletes = mutableListOf<Set<String>>()
+
+    override suspend fun delete(ids: Collection<String>): List<DeletedMedia> {
+        deleteFailure?.let { throw it }
+        val deleted =
+            synchronized(rows) {
+                deletes += ids.toSet()
+                ids.distinct().mapNotNull { id ->
+                    rows.remove(id)?.let { DeletedMedia(it.id, it.objectName, it.thumbnailName) }
+                }
+            }
+        onWrite()
+        return deleted
+    }
+
+    /** Test shorthand for deleting one record. */
+    suspend fun remove(id: String): Boolean = delete(listOf(id)).isNotEmpty()
 
     override suspend fun move(
         ids: Collection<String>,

@@ -145,7 +145,7 @@ irrecuperável, sem criar banco novo (muda o ADR 0009, D6); (C) só documentar.
 | `ActiveObjectNames` | registro de escritas ativas e proteção por varredura |
 | `FileSync` | `fsync` de diretório |
 | `ObjectReconciler`, `RoomObjectReferences` | D3 |
-| `UnlockMaintenance` (`core/session`) | uma passada por processo, cancelada no bloqueio |
+| `UnlockMaintenance` (`core/session`) | uma passada por processo, cancelada no bloqueio; `requestPass()` re-arma (M13, ADR 0018) |
 
 `MediaItemDao` ganhou `existingObjectNames`, `existingThumbnailNames`,
 `objectRowsAfter`, `hasAny` e `updateStatus`. O esquema não mudou (v1).
@@ -194,3 +194,9 @@ irrecuperável, sem criar banco novo (muda o ADR 0009, D6); (C) só documentar.
   troca condicional de `thumbnailName` no banco; o arquivo antigo é apagado
   com `delete`. Nenhuma mudança no store nem no formato.
 - Exclusão de mídia pela UI e exibição de erros de armazenamento: M13.
+  **Feito no M13 (ADR 0018):** a exclusão apaga as linhas numa transação e
+  depois os arquivos com `delete` (sem sobrescrita, D3); falha ao apagar
+  fica para esta manutenção, que a `UnlockMaintenance.requestPass()` re-arma
+  para o próximo desbloqueio. A D4 continua valendo: um crash entre o commit
+  e o apagamento, com a tabela vazia depois, deixa o resíduo cifrado até
+  existir um registro. Erros aparecem como mensagens genéricas na snackbar.

@@ -98,6 +98,32 @@ class ViewerViewModel<T : Any>(
 
     fun retry() = state.value.ref?.let(::select)
 
+    /**
+     * The photo on screen was deleted (ADR 0018, D3): shows the next photo of
+     * the scope, else the previous one. The neighbours are read again from the
+     * deleted photo's cursor, so they never include it. Returns `false` when
+     * no photo is left (the route closes) or the viewer is closed.
+     */
+    suspend fun showAfterDeletion(): Boolean {
+        val ref = state.value.ref ?: return false
+        if (closed || !viewer.isOpen(generation)) return false
+        work?.cancel()
+        work = null
+        val neighbors =
+            try {
+                viewer.neighbors(ref, order, scope, generation)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The neighbours read before the deletion are still those of the deleted photo.
+                state.value.neighbors
+            }
+        if (closed || state.value.ref != ref) return false
+        val target = neighbors.afterDeletion() ?: return false
+        select(target)
+        return true
+    }
+
     private fun select(ref: PhotoRef) {
         if (closed || !viewer.isOpen(generation)) return
         work?.cancel()
@@ -115,3 +141,6 @@ class ViewerViewModel<T : Any>(
 
     override fun onCleared() = close()
 }
+
+/** Which photo replaces a deleted one (ADR 0018, D3): the next in the scope, else the previous. */
+internal fun PhotoNeighbors.afterDeletion(): PhotoRef? = next ?: previous

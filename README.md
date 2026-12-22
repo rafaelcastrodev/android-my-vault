@@ -4,9 +4,9 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M12 concluído (pastas e gerenciamento da biblioteca;
-ADR 0017). M11 concluído (player de vídeo com streaming criptográfico;
-ADR 0016).
+**Estado:** M13 concluído (exclusão de itens do Vault e manutenção;
+ADR 0018). M12 concluído (pastas e gerenciamento da biblioteca;
+ADR 0017).
 O app cria o Vault no primeiro acesso, desbloqueia por PIN ou digital, abre o
 banco cifrado em runtime, bloqueia ao ir para segundo plano, limpa
 temporários e órfãos após o primeiro desbloqueio, importa uma foto ou um
@@ -20,7 +20,9 @@ num vídeo abre o player, que decifra sob demanda só os segmentos lidos
 (M11, ADR 0016). Pastas virtuais organizam a biblioteca: criar, renomear,
 excluir (as mídias voltam para "Sem pasta"), abrir a grade de uma pasta e
 mover itens por seleção múltipla, pelo visualizador ou pelo player (M12,
-ADR 0017).
+ADR 0017). Mídias podem ser excluídas de vez, com confirmação, pela seleção,
+pelo visualizador ou pelo player: a linha sai do banco e o conteúdo cifrado
+e a miniatura saem do armazenamento privado (M13, ADR 0018).
 
 ## Requisitos
 
@@ -170,7 +172,8 @@ Detalhes: ADR 0010.
 - Erros: `StorageFull`, `ObjectMissing`, `ValidationFailed`, `Io`, sem
   caminho na mensagem; corrupção na leitura como `VaultCryptoException`.
 - Manutenção uma vez por processo após o primeiro desbloqueio, cancelada no
-  bloqueio: apaga `tmp/` fora de escritas ativas, nomes inválidos e objetos
+  bloqueio, e de novo no desbloqueio seguinte a uma exclusão que deixou
+  arquivos para trás (ADR 0018): apaga `tmp/` fora de escritas ativas, nomes inválidos e objetos
   sem registro, e marca `ERROR` registros sem objeto. Erro de banco aborta
   sem apagar nada. Com `media_items` vazio, objetos sem registro são mantidos
   (proteção contra banco recriado).
@@ -342,6 +345,38 @@ Detalhes e resultados: ADR 0017.
   `IME_FLAG_NO_PERSONALIZED_LEARNING` e desliga a correção automática;
   **o teclado pode ignorar esses pedidos**.
 - Nenhum nome de pasta ou ID em log; erros com mensagens genéricas.
+
+## Exclusão de itens do Vault
+
+Detalhes e resultados: ADR 0018.
+
+- Permanente, sem lixeira. "Excluir" na barra de seleção de "Todas as
+  mídias", da pasta e de "Sem pasta", no visualizador (mostra a próxima foto
+  do escopo, senão a anterior, senão fecha) e no player (pausa, libera o
+  player e volta). Itens com erro também podem ser excluídos.
+- Confirmação em janela com `SecureOn`: "Excluir esta mídia?" ou "Excluir N
+  mídias?", com o aviso de que não dá para desfazer e de que o armazenamento
+  flash não garante o apagamento físico.
+- Uma transação apaga as linhas (lotes de 500 IDs) e devolve os nomes
+  físicos; depois, conteúdo e miniatura são apagados com
+  `VaultObjectStore.delete`, sem sobrescrita, mesmo que o app bloqueie no
+  meio. Nunca fica linha apontando para objeto ausente.
+  `import_operations.mediaItemId` vira `NULL` pela FK. Sem migração.
+- Resultado na snackbar: "N mídias excluídas."; se algum arquivo não puder
+  ser apagado, "…; alguns arquivos serão removidos depois." e a manutenção de
+  órfãos roda de novo no próximo desbloqueio; falha no banco, "Não foi
+  possível excluir. Nada foi alterado.". As miniaturas dos itens excluídos
+  saem do cache de memória.
+- Recusada enquanto uma importação roda ou o resultado dela está aberto
+  (protege a oferta de excluir o original de uma duplicata); a exclusão em
+  andamento faz uma nova importação devolver `BUSY`.
+- O bloqueio descarta a confirmação e a seleção.
+- **Limite:** um crash entre o commit e o apagamento, com a tabela vazia
+  depois, deixa o resíduo cifrado até existir um registro (salvaguarda do
+  ADR 0010, D4).
+- `MediaDeletionIntegrationTest` usa SQLCipher real e
+  `noBackupFilesDir/test-storage-*` (apagado ao fim); `DeleteFlowTest` usa
+  o Vault real do app de teste.
 
 ## Exclusão do original
 

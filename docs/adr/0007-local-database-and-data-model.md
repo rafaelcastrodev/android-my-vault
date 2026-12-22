@@ -221,3 +221,8 @@ M14.
   migração manual `VaultMigrations.MIGRATION_1_2`, testada com o helper e com
   a abertura de um banco v1 pela fábrica de produção.
 - Exclusão de mídia no M2 remove só o registro; arquivos físicos são M5/M13.
+  **Feito no M13 (ADR 0018):** `MediaRepository.delete(ids)` apaga as linhas
+  numa transação, em lotes de 500 IDs, e devolve os nomes físicos lidos na
+  mesma transação; os arquivos são apagados depois do commit. A FK
+  `import_operations.mediaItemId … ON DELETE SET NULL` anula a referência.
+  Esquema v2 mantido, sem migração.

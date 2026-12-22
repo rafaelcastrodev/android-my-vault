@@ -11,6 +11,7 @@ import dev.myvault.core.storage.ObjectNameGenerator
 import dev.myvault.data.folder.RoomFolderRepository
 import dev.myvault.data.media.RoomImportOperationRepository
 import dev.myvault.data.media.RoomMediaRepository
+import dev.myvault.domain.model.DeletedMedia
 import dev.myvault.domain.model.FolderName
 import dev.myvault.domain.model.FolderNameResult
 import dev.myvault.domain.model.ImportErrorCode
@@ -145,7 +146,7 @@ class RepositoryIntegrationTest {
     // Media
 
     @Test
-    fun mediaCreateGetRemove() =
+    fun mediaCreateGetDelete() =
         runTest {
             val added = media.add(item(originalDate = Instant.parse("2021-05-01T10:00:00.123456Z")))
             assertEquals(added, media.get(added.id))
@@ -153,9 +154,10 @@ class RepositoryIntegrationTest {
             assertTrue(ObjectNameGenerator.NAME_PATTERN.matches(added.thumbnailName!!))
             assertEquals(Instant.parse("2021-05-01T10:00:00.123Z"), added.sortDate)
 
-            assertTrue(media.remove(added.id))
+            val deleted = media.delete(listOf(added.id))
+            assertEquals(listOf(DeletedMedia(added.id, added.objectName, added.thumbnailName)), deleted)
             assertNull(media.get(added.id))
-            assertFalse(media.remove(added.id))
+            assertTrue(media.delete(listOf(added.id)).isEmpty())
         }
 
     @Test
@@ -357,7 +359,7 @@ class RepositoryIntegrationTest {
             imports.transition(op.id, ImportStatus.READY_TO_DELETE_ORIGINAL, mediaItemId = mediaId)
             imports.transition(op.id, ImportStatus.ORIGINAL_REMAINS)
 
-            assertTrue(media.remove(mediaId))
+            assertEquals(1, media.delete(listOf(mediaId)).size)
             assertNull(imports.get(op.id)!!.mediaItemId)
         }
 

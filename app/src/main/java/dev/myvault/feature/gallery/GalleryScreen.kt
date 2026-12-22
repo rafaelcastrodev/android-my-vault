@@ -84,6 +84,8 @@ import dev.myvault.domain.model.GalleryMedia
 import dev.myvault.domain.model.MediaKind
 import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
+import dev.myvault.feature.deletion.DeleteMediaHost
+import dev.myvault.feature.deletion.DeletionNoticesHost
 import dev.myvault.feature.folders.MoveToFolderHost
 import dev.myvault.feature.mediaimport.ImportDialogs
 import dev.myvault.feature.mediaimport.ImportViewModel
@@ -101,6 +103,7 @@ object GalleryTags {
     const val APPEND_ERROR = "gallery_append_error"
     const val SELECTION_CANCEL = "gallery_selection_cancel"
     const val SELECTION_MOVE = "gallery_selection_move"
+    const val SELECTION_DELETE = "gallery_selection_delete"
     const val SELECTION_TITLE = "gallery_selection_title"
     const val SELECTED_MARK = "gallery_selected_mark"
 
@@ -167,10 +170,13 @@ fun GalleryRoute(
                 onToggle = viewModel::toggle,
                 onClear = viewModel::clearSelection,
                 onMove = viewModel::moveSelection,
+                onDelete = viewModel::deleteSelection,
             ),
         snackbar = snackbar,
     )
     MoveToFolderHost(viewModel.mover, snackbar)
+    DeleteMediaHost(viewModel.deletion, snackbar)
+    DeletionNoticesHost(viewModel.notices, snackbar)
     ImportDialogs(
         state = importState,
         imageLoader = imageLoader,
@@ -184,7 +190,8 @@ fun GalleryRoute(
 /**
  * Multi-selection of the grid (ADR 0017, D3): long press starts it, a tap
  * toggles while it is active, back or cancel leaves it; [onMove] opens the
- * folder sheet. The ids are held by the ViewModel, in memory only.
+ * folder sheet and [onDelete] the deletion confirmation (ADR 0018, D3).
+ * The ids are held by the ViewModel, in memory only.
  */
 class GallerySelection(
     val selected: Set<String>,
@@ -192,6 +199,7 @@ class GallerySelection(
     val onToggle: (String) -> Unit,
     val onClear: () -> Unit,
     val onMove: () -> Unit,
+    val onDelete: () -> Unit = {},
 ) {
     val active: Boolean get() = selected.isNotEmpty()
 
@@ -310,7 +318,7 @@ fun GalleryScreen(
     }
 }
 
-/** Replaces the top bar while selecting: cancel, count and "Mover" (ADR 0017, D3). */
+/** Replaces the top bar while selecting: cancel, count, "Mover" (ADR 0017, D3) and "Excluir" (ADR 0018, D3). */
 @Composable
 private fun SelectionTopBar(selection: GallerySelection) {
     val count = selection.selected.size
@@ -328,6 +336,9 @@ private fun SelectionTopBar(selection: GallerySelection) {
         actions = {
             TextButton(onClick = selection.onMove, modifier = Modifier.testTag(GalleryTags.SELECTION_MOVE)) {
                 Text(stringResource(R.string.selection_move))
+            }
+            TextButton(onClick = selection.onDelete, modifier = Modifier.testTag(GalleryTags.SELECTION_DELETE)) {
+                Text(stringResource(R.string.selection_delete))
             }
         },
     )

@@ -1,5 +1,6 @@
 package dev.myvault.domain.usecase
 
+import dev.myvault.domain.model.DeletedMedia
 import dev.myvault.domain.model.Folder
 import dev.myvault.domain.model.FolderCursor
 import dev.myvault.domain.model.FolderName
@@ -136,7 +137,19 @@ class FakeMediaRepository(
         return true
     }
 
-    override suspend fun remove(id: String): Boolean = items.remove(id) != null
+    /** Thrown by [delete] while set; nothing is deleted. */
+    var deleteFailure: Exception? = null
+
+    /** Ids passed to each [delete] call. */
+    val deleteCalls = mutableListOf<Set<String>>()
+
+    override suspend fun delete(ids: Collection<String>): List<DeletedMedia> {
+        deleteFailure?.let { throw it }
+        deleteCalls += ids.toSet()
+        return ids.distinct().mapNotNull { id ->
+            items.remove(id)?.let { DeletedMedia(it.id, it.objectName, it.thumbnailName) }
+        }
+    }
 
     override suspend fun move(
         ids: Collection<String>,
