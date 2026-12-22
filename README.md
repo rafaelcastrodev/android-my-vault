@@ -4,8 +4,9 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M11 concluído (player de vídeo com streaming criptográfico;
-ADR 0016). M10 concluído (visualizador de imagens; ADR 0015).
+**Estado:** M12 concluído (pastas e gerenciamento da biblioteca;
+ADR 0017). M11 concluído (player de vídeo com streaming criptográfico;
+ADR 0016).
 O app cria o Vault no primeiro acesso, desbloqueia por PIN ou digital, abre o
 banco cifrado em runtime, bloqueia ao ir para segundo plano, limpa
 temporários e órfãos após o primeiro desbloqueio, importa uma foto ou um
@@ -16,7 +17,10 @@ miniaturas decifradas em memória pelo carregador de imagens do app
 (regeneradas a partir da cópia cifrada quando faltam ou estão corrompidas).
 Tocar numa foto abre o visualizador em tela cheia (M10, ADR 0015); tocar
 num vídeo abre o player, que decifra sob demanda só os segmentos lidos
-(M11, ADR 0016).
+(M11, ADR 0016). Pastas virtuais organizam a biblioteca: criar, renomear,
+excluir (as mídias voltam para "Sem pasta"), abrir a grade de uma pasta e
+mover itens por seleção múltipla, pelo visualizador ou pelo player (M12,
+ADR 0017).
 
 ## Requisitos
 
@@ -312,6 +316,33 @@ Detalhes e medições: ADR 0016.
   (`noBackupFilesDir/test-video-*`, `test-player-flow-*`, apagados ao fim)
   e cifram no Vault real do app de teste.
 
+## Pastas
+
+Detalhes e resultados: ADR 0017.
+
+- Pastas são virtuais: mover é um `UPDATE` de `folderId` numa transação
+  (lotes de 500 IDs); nenhum objeto cifrado é copiado ou reescrito. Esquema
+  v2 sem migração.
+- Aba Pastas: "Sem pasta" fixa e depois as pastas por nome, com contagem,
+  paginadas por keyset em `nameKey` com `COUNT` correlacionado pelo índice
+  `(folderId, sortDate, id)`, invalidadas pelo tracker em `folders` e
+  `media_items`. FAB "Nova pasta"; renomear/excluir no menu da linha.
+- Pasta aberta (`FolderContent`): a grade da galeria com escopo próprio,
+  ordem global, título "nome (N)", renomear/excluir na barra. Excluir pede
+  confirmação com a contagem; numa transação, as mídias voltam para "Sem
+  pasta" e a pasta é apagada; a rota fecha.
+- Seleção múltipla (toque longo, toque alterna, voltar sai) em "Todas as
+  mídias", na pasta e em "Sem pasta"; "Mover" abre a folha de destino ("Sem
+  pasta", pastas, "Nova pasta…"). Visualizador e player têm "Mover para
+  pasta" e continuam no item. O visualizador aberto de uma pasta ou de "Sem
+  pasta" navega só nesse escopo.
+- Seleção, folha, diálogos e texto digitado ficam só em memória (nunca em
+  `Bundle`/`rememberSaveable`); o bloqueio descarta tudo. Diálogos, folha e
+  menu usam `SecureFlagPolicy.SecureOn`. O campo de nome pede
+  `IME_FLAG_NO_PERSONALIZED_LEARNING` e desliga a correção automática;
+  **o teclado pode ignorar esses pedidos**.
+- Nenhum nome de pasta ou ID em log; erros com mensagens genéricas.
+
 ## Exclusão do original
 
 Detalhes: ADR 0012.
@@ -394,7 +425,10 @@ mais `app/` (raiz da UI, portão de bloqueio e navegação) e
   1.0.2 e `listenablefuture` 9999.0 (trazidos pelo Media3): Apache 2.0
   (declarado nos POMs). Exibição dos avisos no app prevista para o M14.
 - Ícones: [Material Symbols](https://github.com/google/material-design-icons)
-  (Apache 2.0), copiados como vector drawables em `res/drawable/ic_*.xml`.
+  (Apache 2.0), copiados como vector drawables em `res/drawable/ic_*.xml`;
+  os do M12 (`ic_arrow_back`, `ic_check_circle_filled`, `ic_inbox`,
+  `ic_more_vert`, `ic_radio_unchecked`) são Material Icons (Apache 2.0) do
+  conjunto Vector Asset do Android Studio.
 
 ## Limites
 

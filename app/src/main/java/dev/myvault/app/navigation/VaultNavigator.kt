@@ -2,6 +2,7 @@ package dev.myvault.app.navigation
 
 import dev.myvault.data.video.VideoRef
 import dev.myvault.data.viewer.PhotoRef
+import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class VaultNavigator {
     private val startRoute: VaultRoute = TopLevelDestination.START.route
     private val mutableBackStack = MutableStateFlow(listOf(startRoute))
+    private var folderOpenings = 0L
 
     val backStack: StateFlow<List<VaultRoute>> = mutableBackStack.asStateFlow()
 
@@ -27,9 +29,24 @@ class VaultNavigator {
     fun openPhoto(
         ref: PhotoRef,
         order: SortOrder,
+        scope: MediaScope = MediaScope.All,
     ) {
         if (mutableBackStack.value.last().isFullScreen) return
-        mutableBackStack.value = mutableBackStack.value + VaultRoute.Viewer(ref, order)
+        mutableBackStack.value = mutableBackStack.value + VaultRoute.Viewer(ref, order, scope)
+    }
+
+    /**
+     * Opens a folder or "Sem pasta" above the folder list (ADR 0017, D1). Only from the
+     * list itself: a second request while a folder is open is ignored.
+     */
+    fun openFolder(scope: MediaScope) {
+        if (scope == MediaScope.All || mutableBackStack.value.last() != VaultRoute.Folders) return
+        mutableBackStack.value = mutableBackStack.value + VaultRoute.FolderContent(scope, ++folderOpenings)
+    }
+
+    /** Closes the open folder (deleted from inside, ADR 0017); does nothing unless it is on top. */
+    fun closeFolder() {
+        if (mutableBackStack.value.last() is VaultRoute.FolderContent) goBack()
     }
 
     /** The player opens above the gallery; a second request while a full-screen route is open is ignored. */

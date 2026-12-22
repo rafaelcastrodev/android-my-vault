@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="pt-BR">
     <string name="app_name">Vault</string>
 
     <!-- Common actions -->
@@ -7,7 +7,6 @@
     <string name="action_retry">Tentar novamente</string>
     <string name="action_cancel">Cancelar</string>
     <string name="action_ok">OK</string>
-    <string name="feature_not_available">Ainda não disponível nesta versão.</string>
 
     <!-- Status states -->
     <string name="status_loading">Carregando</string>
@@ -114,11 +113,48 @@
     <string name="import_original_locked">O Vault foi bloqueado antes da exclusão. O original continua no aparelho.</string>
     <string name="import_original_locked_deleting">O Vault foi bloqueado durante a exclusão do original. Confira na galeria do aparelho se ele foi excluído.</string>
 
-    <!-- Folders -->
+    <!-- Folders (M12, ADR 0017) -->
     <string name="folders_title">Pastas</string>
     <string name="folders_create">Nova pasta</string>
     <string name="folders_empty_title">Nenhuma pasta</string>
     <string name="folders_empty_message">Crie pastas para organizar suas mídias. Mídias sem pasta continuam em Todas as mídias.</string>
+    <string name="folders_unfiled">Sem pasta</string>
+    <string name="folders_count_unknown">Contando…</string>
+    <string name="folders_count_none">Nenhum item</string>
+    <string name="folder_deleted_empty">Pasta excluída.</string>
+    <string name="folders_row_menu">Opções da pasta</string>
+    <string name="folders_rename">Renomear</string>
+    <string name="folders_delete">Excluir</string>
+    <string name="folders_menu">Mais opções</string>
+    <string name="folders_back">Voltar</string>
+    <string name="folders_load_error">Não foi possível carregar as pastas.</string>
+    <string name="folder_name_create_title">Nova pasta</string>
+    <string name="folder_name_rename_title">Renomear pasta</string>
+    <string name="folder_name_label">Nome da pasta</string>
+    <string name="folder_name_create_confirm">Criar</string>
+    <string name="folder_name_rename_confirm">Salvar</string>
+    <string name="folder_name_empty">Digite um nome.</string>
+    <string name="folder_name_too_long">Use no máximo 64 caracteres.</string>
+    <string name="folder_name_duplicate">Já existe uma pasta com esse nome.</string>
+    <string name="folder_name_not_found">Esta pasta não existe mais.</string>
+    <string name="folder_name_failed">Não foi possível salvar. Tente novamente.</string>
+    <string name="folder_delete_title">Excluir a pasta “%1$s”?</string>
+    <string name="folder_delete_confirm">Excluir pasta</string>
+    <string name="folder_delete_empty">A pasta está vazia. Nenhuma mídia será excluída.</string>
+    <string name="folder_failed">Não foi possível concluir. Tente novamente.</string>
+    <string name="folder_title_with_count">%1$s (%2$d)</string>
+    <string name="folder_empty_title">Nada aqui</string>
+    <string name="folder_empty_message">Selecione mídias com um toque longo na galeria e use Mover para trazê-las para cá.</string>
+    <string name="selection_cancel">Cancelar seleção</string>
+    <string name="selection_move">Mover</string>
+    <string name="selection_selected">Selecionado</string>
+    <string name="selection_not_selected">Não selecionado</string>
+    <string name="selection_select_action">Selecionar</string>
+    <string name="move_to_folder">Mover para pasta</string>
+    <string name="move_sheet_title">Mover para</string>
+    <string name="move_new_folder">Nova pasta…</string>
+    <string name="move_folder_gone">A pasta escolhida não existe mais. Nada foi movido.</string>
+    <string name="move_failed">Não foi possível mover. Nada foi alterado.</string>
 
     <!-- Settings -->
     <string name="settings_title">Configurações</string>
@@ -163,4 +199,30 @@
   <string name="player_unsupported_message">Este vídeo usa um formato que não é suportado neste aparelho.</string>
   <string name="player_unreadable_title">Não foi possível ler o vídeo</string>
   <string name="player_unreadable_message">O vídeo não pôde ser lido. Tente novamente ou feche o player.</string>
+  <!-- Plurals of the folders feature (M12, ADR 0017) -->
+  <plurals name="folders_item_count">
+    <item quantity="one">%1$d item</item>
+    <item quantity="many">%1$d itens</item>
+    <item quantity="other">%1$d itens</item>
+  </plurals>
+  <plurals name="folder_delete_message">
+    <item quantity="one">%1$d item voltará para Sem pasta. Nenhuma mídia será excluída.</item>
+    <item quantity="many">%1$d itens voltarão para Sem pasta. Nenhuma mídia será excluída.</item>
+    <item quantity="other">%1$d itens voltarão para Sem pasta. Nenhuma mídia será excluída.</item>
+  </plurals>
+  <plurals name="folder_deleted">
+    <item quantity="one">Pasta excluída. %1$d item voltou para Sem pasta.</item>
+    <item quantity="many">Pasta excluída. %1$d itens voltaram para Sem pasta.</item>
+    <item quantity="other">Pasta excluída. %1$d itens voltaram para Sem pasta.</item>
+  </plurals>
+  <plurals name="selection_count">
+    <item quantity="one">%1$d selecionado</item>
+    <item quantity="many">%1$d selecionados</item>
+    <item quantity="other">%1$d selecionados</item>
+  </plurals>
+  <plurals name="move_done">
+    <item quantity="one">%1$d item movido para %2$s.</item>
+    <item quantity="many">%1$d itens movidos para %2$s.</item>
+    <item quantity="other">%1$d itens movidos para %2$s.</item>
+  </plurals>
 </resources>

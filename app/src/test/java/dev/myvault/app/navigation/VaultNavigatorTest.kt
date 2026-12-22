@@ -3,6 +3,7 @@ package dev.myvault.app.navigation
 import dev.myvault.app.navigation.VaultNavigator.Companion.isFullScreen
 import dev.myvault.data.video.VideoRef
 import dev.myvault.data.viewer.PhotoRef
+import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,5 +113,70 @@ class VaultNavigatorTest {
         assertFalse(route.toString().contains("video-id"))
         assertFalse(route.video.toString().contains("video-id"))
         assertFalse(VaultRoute.Gallery.isFullScreen)
+    }
+
+    @Test
+    fun aFolderOpensAboveTheFolderListOnly() {
+        navigator.openFolder(MediaScope.InFolder("folder-id"))
+        assertEquals(listOf(VaultRoute.Gallery), navigator.backStack.value)
+
+        navigator.selectTopLevel(TopLevelDestination.FOLDERS)
+        navigator.openFolder(MediaScope.All)
+        assertEquals(2, navigator.backStack.value.size)
+        navigator.openFolder(MediaScope.InFolder("folder-id"))
+        navigator.openFolder(MediaScope.Unfiled)
+        val stack = navigator.backStack.value
+        assertEquals(3, stack.size)
+        val route = stack.last() as VaultRoute.FolderContent
+        assertEquals(MediaScope.InFolder("folder-id"), route.scope)
+        assertEquals(TopLevelDestination.FOLDERS, navigator.currentTopLevel)
+        assertFalse(route.isFullScreen)
+        assertFalse(route.toString().contains("folder-id"))
+    }
+
+    @Test
+    fun eachOpeningGetsANewToken() {
+        navigator.selectTopLevel(TopLevelDestination.FOLDERS)
+        navigator.openFolder(MediaScope.Unfiled)
+        val first = (navigator.backStack.value.last() as VaultRoute.FolderContent).token
+        navigator.goBack()
+        navigator.openFolder(MediaScope.Unfiled)
+        val second = (navigator.backStack.value.last() as VaultRoute.FolderContent).token
+        assertTrue(second != first)
+    }
+
+    @Test
+    fun aPhotoFromAFolderKeepsTheFolderBelowAndItsScope() {
+        navigator.selectTopLevel(TopLevelDestination.FOLDERS)
+        navigator.openFolder(MediaScope.InFolder("folder-id"))
+        navigator.openPhoto(
+            PhotoRef("photo", java.time.Instant.EPOCH),
+            SortOrder.NEWEST_FIRST,
+            MediaScope.InFolder("folder-id"),
+        )
+
+        val viewer = navigator.backStack.value.last() as VaultRoute.Viewer
+        assertEquals(MediaScope.InFolder("folder-id"), viewer.scope)
+        assertEquals(4, navigator.backStack.value.size)
+        navigator.closeFolder()
+        assertEquals("closeFolder only pops a folder on top", 4, navigator.backStack.value.size)
+        assertTrue(navigator.goBack())
+        assertTrue(navigator.backStack.value.last() is VaultRoute.FolderContent)
+        navigator.closeFolder()
+        assertEquals(listOf(VaultRoute.Gallery, VaultRoute.Folders), navigator.backStack.value)
+    }
+
+    @Test
+    fun lockDiscardsTheOpenFolder() {
+        navigator.selectTopLevel(TopLevelDestination.FOLDERS)
+        navigator.openFolder(MediaScope.Unfiled)
+        navigator.reset()
+        assertEquals(listOf(VaultRoute.Gallery), navigator.backStack.value)
+    }
+
+    @Test
+    fun aPhotoFromTheGalleryIsScopedToEverything() {
+        navigator.openPhoto(PhotoRef("photo", java.time.Instant.EPOCH), SortOrder.NEWEST_FIRST)
+        assertEquals(MediaScope.All, (navigator.backStack.value.last() as VaultRoute.Viewer).scope)
     }
 }

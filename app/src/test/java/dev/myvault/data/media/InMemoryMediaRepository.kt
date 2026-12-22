@@ -8,6 +8,7 @@ import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.MediaStatus
 import dev.myvault.domain.model.NewMediaItem
 import dev.myvault.domain.model.SortOrder
+import dev.myvault.domain.repository.FolderNotFoundException
 import dev.myvault.domain.repository.MediaRepository
 import dev.myvault.domain.repository.PageLimits
 import java.time.Instant
@@ -25,11 +26,41 @@ class InMemoryMediaRepository : MediaRepository {
     /** Thrown by the next page queries while set. */
     @Volatile var failure: Exception? = null
 
+    /** Thrown by [move] while set. */
+    @Volatile var moveFailure: Exception? = null
+
+    /** Whether a folder exists; a move into a missing folder fails like the Room repository. */
+    var folderExists: (String) -> Boolean = { true }
+
+    /** Called after every committed write, like Room's invalidation tracker. */
+    var onWrite: () -> Unit = {}
+
+    /** Ids passed to each [move] call, in order. */
+    val moves = mutableListOf<Pair<Set<String>, String?>>()
+
     private val byDisplayOrder = compareBy<MediaItem>({ it.sortDate }, { it.id })
 
     fun put(item: MediaItem) {
         synchronized(rows) { rows[item.id] = item }
+        onWrite()
     }
+
+    fun folderOf(id: String): String? = synchronized(rows) { rows[id]?.folderId }
+
+    /** Unfiles every item of [folderId] (first step of deleting a folder). */
+    fun unfile(folderId: String): Int =
+        synchronized(rows) {
+            val inFolder = rows.values.filter { it.folderId == folderId }
+            inFolder.forEach { rows[it.id] = it.copy(folderId = null) }
+            inFolder.size
+        }
+
+    private fun MediaItem.inScope(scope: MediaScope): Boolean =
+        when (scope) {
+            MediaScope.All -> true
+            MediaScope.Unfiled -> folderId == null
+            is MediaScope.InFolder -> folderId == scope.folderId
+        }
 
     fun ordered(order: SortOrder = SortOrder.NEWEST_FIRST): List<MediaItem> =
         synchronized(rows) {
@@ -45,14 +76,7 @@ class InMemoryMediaRepository : MediaRepository {
         PageLimits.requireValid(limit)
         pageQueries.incrementAndGet()
         failure?.let { throw it }
-        val inScope =
-            ordered(order).filter {
-                when (scope) {
-                    MediaScope.All -> true
-                    MediaScope.Unfiled -> it.folderId == null
-                    is MediaScope.InFolder -> it.folderId == scope.folderId
-                }
-            }
+        val inScope = ordered(order).filter { it.inScope(scope) }
         val afterCursor =
             if (after == null) {
                 inScope
@@ -72,26 +96,38 @@ class InMemoryMediaRepository : MediaRepository {
         return MediaPage(items, if (items.size == limit) MediaCursor(items.last().sortDate, items.last().id) else null)
     }
 
-    override suspend fun remove(id: String): Boolean = synchronized(rows) { rows.remove(id) != null }
+    override suspend fun remove(id: String): Boolean = synchronized(rows) { rows.remove(id) != null }.also { onWrite() }
 
     override suspend fun move(
         ids: Collection<String>,
         folderId: String?,
-    ): Int =
-        synchronized(rows) {
-            ids.count { id -> rows[id]?.let { rows[id] = it.copy(folderId = folderId) } != null }
-        }
+    ): Int {
+        moveFailure?.let { throw it }
+        if (folderId != null && !folderExists(folderId)) throw FolderNotFoundException()
+        val moved =
+            synchronized(rows) {
+                moves += ids.toSet() to folderId
+                ids.count { id -> rows[id]?.let { rows[id] = it.copy(folderId = folderId) } != null }
+            }
+        onWrite()
+        return moved
+    }
+
+    override suspend fun count(scope: MediaScope): Int = synchronized(rows) { rows.values.count { it.inScope(scope) } }
 
     override suspend fun get(id: String): MediaItem? = synchronized(rows) { rows[id] }
 
     override suspend fun photoNeighbor(
         order: SortOrder,
         after: MediaCursor,
+        scope: MediaScope,
     ): MediaItem? =
         ordered(order).firstOrNull {
             val comparison =
                 compareValuesBy(it, media(after.id, after.sortDate), { row -> row.sortDate }, { row -> row.id })
-            it.kind == MediaKind.IMAGE && if (order == SortOrder.NEWEST_FIRST) comparison < 0 else comparison > 0
+            it.kind == MediaKind.IMAGE &&
+                it.inScope(scope) &&
+                if (order == SortOrder.NEWEST_FIRST) comparison < 0 else comparison > 0
         }
 
     override suspend fun add(item: NewMediaItem): MediaItem = throw UnsupportedOperationException()

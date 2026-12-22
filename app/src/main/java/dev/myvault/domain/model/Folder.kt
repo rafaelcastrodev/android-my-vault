@@ -72,3 +72,22 @@ data class FolderPage(
     val items: List<Folder>,
     val next: FolderCursor?,
 )
+
+/**
+ * A folder with the number of media items that reference it (ADR 0017, D2),
+ * counted when the page was read. [toString] leaves the name out.
+ */
+data class FolderSummary(
+    val folder: Folder,
+    val itemCount: Int,
+) {
+    val id: String get() = folder.id
+    val cursor: FolderCursor get() = FolderCursor(folder.name.key)
+
+    override fun toString(): String = "FolderSummary(count=$itemCount)"
+}
+
+data class FolderSummaryPage(
+    val items: List<FolderSummary>,
+    val next: FolderCursor?,
+)

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -51,7 +54,10 @@ import dev.myvault.app.vaultContainer
 import dev.myvault.core.designsystem.component.ErrorState
 import dev.myvault.core.designsystem.component.LoadingState
 import dev.myvault.data.viewer.PhotoRef
+import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
+import dev.myvault.feature.folders.MoveToFolderHost
+import dev.myvault.feature.folders.MoveToFolderViewModel
 import kotlin.math.abs
 
 object ViewerTags {
@@ -60,12 +66,19 @@ object ViewerTags {
     const val PREVIOUS = "viewer_previous"
     const val NEXT = "viewer_next"
     const val CLOSE = "viewer_close"
+    const val MOVE = "viewer_move"
 }
 
+/**
+ * [scope] is the listing the photo was opened from: previous/next stay inside
+ * it (ADR 0017, D4). "Mover" opens the folder sheet for the current photo,
+ * which stays on screen after the move.
+ */
 @Composable
 fun ViewerRoute(
     initial: PhotoRef,
     order: SortOrder,
+    scope: MediaScope,
     onClose: () -> Unit,
     onLock: () -> Unit,
 ) {
@@ -73,9 +86,11 @@ fun ViewerRoute(
         viewModel(
             factory =
                 viewModelFactory {
-                    initializer { ViewerViewModel(vaultContainer().photos, initial, order) }
+                    initializer { ViewerViewModel(vaultContainer().photos, initial, order, scope) }
                 },
         )
+    val moveModel: MoveToFolderViewModel = viewModel(factory = MoveToFolderViewModel.Factory)
+    val snackbar = remember { SnackbarHostState() }
     val state by model.state.collectAsState()
     BackHandler {
         model.close()
@@ -88,13 +103,25 @@ fun ViewerRoute(
             model.load(state.request)
         }
     }
-    ViewerScreen(state, model::previous, model::next, model::retry, {
-        model.close()
-        onClose()
-    }, {
-        model.close()
-        onLock()
-    })
+    Box(Modifier.fillMaxSize()) {
+        ViewerScreen(
+            state,
+            model::previous,
+            model::next,
+            model::retry,
+            {
+                model.close()
+                onClose()
+            },
+            {
+                model.close()
+                onLock()
+            },
+            onMove = { state.ref?.id?.let { moveModel.mover.open(setOf(it)) } },
+        )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
+    }
+    MoveToFolderHost(moveModel.mover, snackbar)
 }
 
 @Composable
@@ -105,6 +132,7 @@ fun ViewerScreen(
     onRetry: () -> Unit,
     onClose: () -> Unit,
     onLock: () -> Unit,
+    onMove: () -> Unit = {},
 ) {
     Column(
         Modifier
@@ -118,6 +146,11 @@ fun ViewerScreen(
                 Text(stringResource(R.string.viewer_close))
             }
             Box(Modifier.weight(1f))
+            TextButton(
+                onClick = onMove,
+                enabled = state.ref != null,
+                modifier = Modifier.testTag(ViewerTags.MOVE),
+            ) { Text(stringResource(R.string.move_to_folder)) }
             TextButton(onClick = onLock) { Text(stringResource(R.string.action_lock)) }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {

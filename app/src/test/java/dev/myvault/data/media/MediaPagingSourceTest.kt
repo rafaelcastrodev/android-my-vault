@@ -25,7 +25,14 @@ import java.time.Instant
 class MediaPagingSourceTest {
     private val repository = InMemoryMediaRepository()
     private var open = true
-    private val access = LibraryAccess(repository, isOpen = { open }, changes = emptyFlow())
+    private val access =
+        LibraryAccess(
+            repository,
+            isOpen = { open },
+            changes = emptyFlow(),
+            InMemoryFolderRepository(repository),
+            emptyFlow(),
+        )
     private val config = GalleryViewModel.PAGING_CONFIG
 
     private fun source(
@@ -343,7 +350,7 @@ class MediaPagingSourceTest {
                 MediaPagingSource(
                     LibraryAccess(repository, isOpen = {
                         repository.pageQueries.get() == 0
-                    }, emptyFlow()),
+                    }, emptyFlow(), InMemoryFolderRepository(repository), emptyFlow()),
                     SortOrder.NEWEST_FIRST,
                 )
 

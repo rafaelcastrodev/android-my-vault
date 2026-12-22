@@ -4,6 +4,8 @@ import dev.myvault.domain.model.Folder
 import dev.myvault.domain.model.FolderCursor
 import dev.myvault.domain.model.FolderName
 import dev.myvault.domain.model.FolderPage
+import dev.myvault.domain.model.FolderSummary
+import dev.myvault.domain.model.FolderSummaryPage
 import dev.myvault.domain.model.ImportErrorCode
 import dev.myvault.domain.model.ImportOperation
 import dev.myvault.domain.model.ImportStateMachine
@@ -59,6 +61,16 @@ class FakeFolderRepository : FolderRepository {
             )
         return FolderPage(rows, if (rows.size == limit) FolderCursor(rows.last().name.key) else null)
     }
+
+    override suspend fun summariesAfter(
+        limit: Int,
+        after: FolderCursor?,
+    ): FolderSummaryPage = throw UnsupportedOperationException("not used by use case tests")
+
+    override suspend fun summariesBefore(
+        limit: Int,
+        before: FolderCursor,
+    ): List<FolderSummary> = throw UnsupportedOperationException("not used by use case tests")
 }
 
 class FakeMediaRepository(
@@ -98,7 +110,17 @@ class FakeMediaRepository(
     override suspend fun photoNeighbor(
         order: SortOrder,
         after: MediaCursor,
+        scope: MediaScope,
     ): MediaItem? = throw UnsupportedOperationException("not used by use case tests")
+
+    override suspend fun count(scope: MediaScope): Int =
+        items.values.count {
+            when (scope) {
+                MediaScope.All -> true
+                MediaScope.Unfiled -> it.folderId == null
+                is MediaScope.InFolder -> it.folderId == scope.folderId
+            }
+        }
 
     override suspend fun findByContentSha256(sha256: ByteArray): MediaItem? =
         hashes.entries.firstOrNull { it.value.contentEquals(sha256) }?.let { items[it.key] }

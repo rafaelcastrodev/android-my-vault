@@ -4,6 +4,7 @@ import dev.myvault.data.media.SessionState
 import dev.myvault.data.viewer.PhotoNeighbors
 import dev.myvault.data.viewer.PhotoRef
 import dev.myvault.data.viewer.PhotoViewer
+import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
 import dev.myvault.testing.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
@@ -37,12 +38,16 @@ class ViewerViewModelTest {
 
         override fun isOpen(generation: Long): Boolean = sessionStates.value == SessionState(generation, true)
 
+        val scopes = mutableListOf<MediaScope>()
+
         override suspend fun neighbors(
             ref: PhotoRef,
             order: SortOrder,
+            scope: MediaScope,
             generation: Long,
         ): PhotoNeighbors {
             orders += order
+            scopes += scope
             return if (ref == first) PhotoNeighbors(null, second) else PhotoNeighbors(first, null)
         }
 
@@ -72,6 +77,19 @@ class ViewerViewModelTest {
             model.load(1)
             assertEquals(listOf(first, second), viewer.requests)
             assertTrue(viewer.orders.all { it == SortOrder.OLDEST_FIRST })
+            assertTrue(viewer.scopes.all { it == MediaScope.All })
+            model.close()
+        }
+
+    @Test
+    fun neighboursAreAskedInsideTheScopeTheViewerWasOpenedFrom() =
+        runTest {
+            val viewer = FakeViewer()
+            val model = ViewerViewModel(viewer, first, SortOrder.NEWEST_FIRST, MediaScope.InFolder("folder"))
+            model.load(0)
+            model.next()
+            model.load(1)
+            assertEquals(listOf(MediaScope.InFolder("folder"), MediaScope.InFolder("folder")), viewer.scopes)
             model.close()
         }
 

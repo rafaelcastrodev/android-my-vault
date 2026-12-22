@@ -903,6 +903,28 @@ Critérios de aceite: - Pastas são virtuais. - Mover não copia arquivo
 físico. - Excluir pasta preserva mídias e as move para raiz/sem pasta. -
 Contagens e listagens permanecem consistentes.
 
+> **Concluído (ADR 0017, decisões D1–D5 na opção A aprovadas em
+> 2026-12-22).** Aba Pastas com "Sem pasta" fixa e pastas por nome com
+> contagem (Paging 3 por keyset em `nameKey`, `COUNT` correlacionado pelo
+> índice `(folderId, sortDate, id)`, invalidação pelo tracker em `folders`
+> e `media_items`); FAB "Nova pasta", renomear/excluir no menu. Rota
+> `FolderContent` acima de Pastas reaproveita a grade (escopo próprio,
+> ordem global, cabeçalho por mês, título com contagem, renomear/excluir na
+> barra), chave fixa no Navigation 3 e token por abertura. Excluir pasta
+> pede confirmação com a contagem e roda numa transação (`UPDATE … SET
+> folderId = NULL`, depois `DELETE`); as mídias voltam para "Sem pasta".
+> Seleção múltipla em memória (toque longo/toque/voltar) em "Todas as
+> mídias", na pasta e em "Sem pasta"; folha de destino com `SecureOn`
+> ("Sem pasta", pastas paginadas, "Nova pasta…"); mover numa transação em
+> lotes de 500, resultado em snackbar. "Mover para pasta" no visualizador e
+> no player; o visualizador navega só no escopo de onde foi aberto.
+> Diálogo de nome com `SecureOn`, texto no ViewModel, correção automática
+> desligada e `IME_FLAG_NO_PERSONALIZED_LEARNING` (o teclado pode ignorar).
+> O bloqueio descarta seleção, folha, diálogos e a rota. Pastas são
+> virtuais: nenhum objeto cifrado é copiado. Esquema v2 e formato cifrado
+> v1 preservados; importar direto para a pasta e excluir mídias ficam fora
+> (M13).
+
 ### M13 --- Exclusão de itens do Vault e manutenção
 
 **Objetivo:** permitir gerenciar o espaço privado.

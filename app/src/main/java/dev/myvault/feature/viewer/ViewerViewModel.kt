@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.myvault.data.viewer.PhotoNeighbors
 import dev.myvault.data.viewer.PhotoRef
 import dev.myvault.data.viewer.PhotoViewer
+import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -23,11 +24,15 @@ data class ViewerState<T : Any>(
     override fun toString(): String = "ViewerState(loading=$loading, failed=$failed)"
 }
 
-/** Entry-owned memory only; waits for the UI to detach the previous image before loading. */
+/**
+ * Entry-owned memory only; waits for the UI to detach the previous image before loading.
+ * Previous/next stay inside [scope], the listing the photo was opened from (ADR 0017, D4).
+ */
 class ViewerViewModel<T : Any>(
     private val viewer: PhotoViewer<T>,
     initial: PhotoRef,
     private val order: SortOrder,
+    private val scope: MediaScope = MediaScope.All,
 ) : ViewModel() {
     private val generation = viewer.generation()
     private val mutableState = MutableStateFlow(ViewerState<T>(ref = initial))
@@ -53,7 +58,7 @@ class ViewerViewModel<T : Any>(
                 var neighborsFailed = false
                 val neighbors =
                     try {
-                        viewer.neighbors(ref, order, generation)
+                        viewer.neighbors(ref, order, scope, generation)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {

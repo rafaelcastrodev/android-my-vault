@@ -6,6 +6,7 @@ import dev.myvault.R
 import dev.myvault.core.designsystem.component.VaultIcons
 import dev.myvault.data.video.VideoRef
 import dev.myvault.data.viewer.PhotoRef
+import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
 
 /**
@@ -22,11 +23,29 @@ sealed interface VaultRoute {
 
     data object Settings : VaultRoute
 
+    /** [scope] limits previous/next to the listing the photo was opened from (ADR 0017, D4). */
     class Viewer(
         val initial: PhotoRef,
         val order: SortOrder,
+        val scope: MediaScope = MediaScope.All,
     ) : VaultRoute {
         override fun toString(): String = "Viewer"
+    }
+
+    /**
+     * One folder or "Sem pasta", above Pastas (ADR 0017, D1). Only the scope
+     * (the folder id) is kept, in memory; the name is read by the entry's
+     * ViewModel. [token] tells two openings apart without any private data.
+     */
+    class FolderContent(
+        val scope: MediaScope,
+        val token: Long,
+    ) : VaultRoute {
+        init {
+            require(scope != MediaScope.All) { "A folder route needs a folder or the unfiled scope" }
+        }
+
+        override fun toString(): String = "FolderContent"
     }
 
     /** One video, opened from the gallery (ADR 0016, D4); no previous/next. */

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +55,8 @@ import dev.myvault.core.designsystem.component.LoadingState
 import dev.myvault.core.designsystem.component.VaultIcons
 import dev.myvault.data.video.VideoFailure
 import dev.myvault.data.video.VideoRef
+import dev.myvault.feature.folders.MoveToFolderHost
+import dev.myvault.feature.folders.MoveToFolderViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -62,6 +66,7 @@ object PlayerTags {
     const val SURFACE = "player_surface"
     const val CLOSE = "player_close"
     const val LOCK = "player_lock"
+    const val MOVE = "player_move"
     const val PLAY_PAUSE = "player_play_pause"
     const val MUTE = "player_mute"
     const val FULLSCREEN = "player_fullscreen"
@@ -92,6 +97,8 @@ fun PlayerRoute(
                     initializer { PlayerViewModel(vaultContainer().videos, video) }
                 },
         )
+    val moveModel: MoveToFolderViewModel = viewModel(factory = MoveToFolderViewModel.Factory)
+    val snackbar = remember { SnackbarHostState() }
     val state by model.state.collectAsState()
     var chrome by rememberSaveable(stateSaver = PlayerChrome.Saver) { mutableStateOf(PlayerChrome()) }
     var touching by remember { mutableStateOf(false) }
@@ -133,7 +140,12 @@ fun PlayerRoute(
             model.close()
             onLock()
         },
+        onMove = { moveModel.mover.open(setOf(video.id)) },
     )
+    Box(Modifier.fillMaxSize()) {
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
+    }
+    MoveToFolderHost(moveModel.mover, snackbar)
 }
 
 @Composable
@@ -148,6 +160,7 @@ fun PlayerScreen(
     onRetry: () -> Unit,
     onClose: () -> Unit,
     onLock: () -> Unit,
+    onMove: () -> Unit = {},
 ) {
     val touchingChange by rememberUpdatedState(onTouchingChange)
     Box(
@@ -174,7 +187,7 @@ fun PlayerScreen(
         val overlay = chrome.overlayVisible(playable)
         if (playable) VideoContent(player, chrome, playing, onTapCenter, onTapOutsideCenter)
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            if (overlay) TopActions(onClose, onLock)
+            if (overlay) TopActions(onClose, onLock, onMove)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     state.failure == VideoFailure.UNSUPPORTED -> {
@@ -214,6 +227,7 @@ fun PlayerScreen(
 private fun TopActions(
     onClose: () -> Unit,
     onLock: () -> Unit,
+    onMove: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onClose, modifier = Modifier.testTag(PlayerTags.CLOSE)) {
@@ -224,6 +238,9 @@ private fun TopActions(
             )
         }
         Box(Modifier.weight(1f))
+        TextButton(onClick = onMove, modifier = Modifier.testTag(PlayerTags.MOVE)) {
+            Text(stringResource(R.string.move_to_folder))
+        }
         TextButton(onClick = onLock, modifier = Modifier.testTag(PlayerTags.LOCK)) {
             Text(stringResource(R.string.action_lock))
         }

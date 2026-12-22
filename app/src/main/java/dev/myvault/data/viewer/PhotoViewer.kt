@@ -6,6 +6,7 @@ import dev.myvault.core.storage.VaultObjectStore
 import dev.myvault.data.media.SessionState
 import dev.myvault.domain.model.MediaCursor
 import dev.myvault.domain.model.MediaKind
+import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.MediaStatus
 import dev.myvault.domain.model.SortOrder
 import dev.myvault.domain.repository.MediaRepository
@@ -48,9 +49,11 @@ interface PhotoViewer<T : Any> {
 
     fun isOpen(generation: Long): Boolean
 
+    /** The photos next to [ref] inside [scope] (ADR 0017, D4). */
     suspend fun neighbors(
         ref: PhotoRef,
         order: SortOrder,
+        scope: MediaScope,
         generation: Long,
     ): PhotoNeighbors
 
@@ -95,13 +98,14 @@ class SessionPhotoViewer<H : AutoCloseable, T : Any>(
     override suspend fun neighbors(
         ref: PhotoRef,
         order: SortOrder,
+        scope: MediaScope,
         generation: Long,
     ): PhotoNeighbors =
         withContext(dispatcher) {
             val repository = media(generation)
             val reverse = if (order == SortOrder.NEWEST_FIRST) SortOrder.OLDEST_FIRST else SortOrder.NEWEST_FIRST
-            val previous = repository.photoNeighbor(reverse, ref.cursor)?.let { PhotoRef(it.id, it.sortDate) }
-            val next = repository.photoNeighbor(order, ref.cursor)?.let { PhotoRef(it.id, it.sortDate) }
+            val previous = repository.photoNeighbor(reverse, ref.cursor, scope)?.let { PhotoRef(it.id, it.sortDate) }
+            val next = repository.photoNeighbor(order, ref.cursor, scope)?.let { PhotoRef(it.id, it.sortDate) }
             check(isOpen(generation))
             PhotoNeighbors(previous, next)
         }

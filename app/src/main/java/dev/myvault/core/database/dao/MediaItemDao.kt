@@ -37,6 +37,20 @@ object MediaPageSql {
     const val UNFILED_ASC = COLUMNS + "folderId IS NULL AND " + AFTER
     const val PHOTO_DESC = COLUMNS + "mediaKind = 'IMAGE' AND " + BEFORE
     const val PHOTO_ASC = COLUMNS + "mediaKind = 'IMAGE' AND " + AFTER
+
+    /** Photo neighbours inside one folder or among unfiled items (ADR 0017, D4). */
+    const val PHOTO_FOLDER_DESC = COLUMNS + "folderId = :folderId AND mediaKind = 'IMAGE' AND " + BEFORE
+    const val PHOTO_FOLDER_ASC = COLUMNS + "folderId = :folderId AND mediaKind = 'IMAGE' AND " + AFTER
+    const val PHOTO_UNFILED_DESC = COLUMNS + "folderId IS NULL AND mediaKind = 'IMAGE' AND " + BEFORE
+    const val PHOTO_UNFILED_ASC = COLUMNS + "folderId IS NULL AND mediaKind = 'IMAGE' AND " + AFTER
+
+    /** Counts for the folder list and titles (ADR 0017, D1/D2); searches on `(folderId, sortDate, id)`. */
+    const val COUNT_FOLDER = "SELECT COUNT(*) FROM media_items WHERE folderId = :folderId"
+    const val COUNT_UNFILED = "SELECT COUNT(*) FROM media_items WHERE folderId IS NULL"
+    const val COUNT_ALL = "SELECT COUNT(*) FROM media_items"
+
+    /** First step of deleting a folder, in the same transaction as the DELETE (ADR 0017). */
+    const val UNFILE = "UPDATE media_items SET folderId = NULL WHERE folderId = :folderId"
 }
 
 /**
@@ -64,6 +78,49 @@ interface MediaItemDao {
         id: String,
         limit: Int = 1,
     ): List<MediaItemEntity>
+
+    @Query(MediaPageSql.PHOTO_FOLDER_DESC)
+    suspend fun photoFolderDesc(
+        folderId: String,
+        sortDate: Instant,
+        id: String,
+        limit: Int = 1,
+    ): List<MediaItemEntity>
+
+    @Query(MediaPageSql.PHOTO_FOLDER_ASC)
+    suspend fun photoFolderAsc(
+        folderId: String,
+        sortDate: Instant,
+        id: String,
+        limit: Int = 1,
+    ): List<MediaItemEntity>
+
+    @Query(MediaPageSql.PHOTO_UNFILED_DESC)
+    suspend fun photoUnfiledDesc(
+        sortDate: Instant,
+        id: String,
+        limit: Int = 1,
+    ): List<MediaItemEntity>
+
+    @Query(MediaPageSql.PHOTO_UNFILED_ASC)
+    suspend fun photoUnfiledAsc(
+        sortDate: Instant,
+        id: String,
+        limit: Int = 1,
+    ): List<MediaItemEntity>
+
+    @Query(MediaPageSql.COUNT_FOLDER)
+    suspend fun countInFolder(folderId: String): Int
+
+    @Query(MediaPageSql.COUNT_UNFILED)
+    suspend fun countUnfiled(): Int
+
+    @Query(MediaPageSql.COUNT_ALL)
+    suspend fun countAll(): Int
+
+    /** Makes every item of the folder unfiled; returns how many changed. */
+    @Query(MediaPageSql.UNFILE)
+    suspend fun unfile(folderId: String): Int
 
     /** The item whose plaintext has this SHA-256 (unique index, schema v2). */
     @Query("SELECT * FROM media_items WHERE contentSha256 = :sha256")

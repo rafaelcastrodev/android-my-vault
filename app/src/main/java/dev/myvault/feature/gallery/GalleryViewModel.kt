@@ -15,16 +15,28 @@ import androidx.paging.map
 import dev.myvault.app.vaultContainer
 import dev.myvault.data.media.MediaLibrary
 import dev.myvault.data.media.MediaPagingSource
+import dev.myvault.domain.model.Folder
 import dev.myvault.domain.model.GalleryMedia
+import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
+import dev.myvault.feature.folders.FolderEditor
+import dev.myvault.feature.folders.FolderMover
+import dev.myvault.feature.folders.observe
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
@@ -46,17 +58,36 @@ sealed interface GalleryEntry {
 }
 
 /**
- * "Todas as mídias" (ADR 0014). A new [Pager] is built for every session
- * state (each lock and unlock) and every order change, so no pager outlives
- * the session it read from (D4). Its sources take the session's database
- * when created and are invalidated by every committed change to
- * `media_items` (D1). Items become [GalleryEntry.Media] with a month header
- * wherever the month changes (D6).
+ * Title of a folder grid (ADR 0017, D1): the folder (null for "Sem pasta")
+ * and how many items it holds. [gone] means the folder no longer exists and
+ * the route closes. [toString] leaves the name out.
+ */
+data class ScopeHeader(
+    val folder: Folder? = null,
+    val count: Int? = null,
+    val gone: Boolean = false,
+) {
+    override fun toString(): String = "ScopeHeader(count=$count, gone=$gone)"
+}
+
+/**
+ * "Todas as mídias" (ADR 0014) or, with another [scope], the content of one
+ * folder or of "Sem pasta" (ADR 0017, D1) with the same grid, order and month
+ * headers. A new [Pager] is built for every session state (each lock and
+ * unlock) and every order change, so no pager outlives the session it read
+ * from (D4). Its sources take the session's database when created and are
+ * invalidated by every committed change to `media_items` (D1). Items become
+ * [GalleryEntry.Media] with a month header wherever the month changes (D6).
+ *
+ * Selection (ADR 0017, D3): a set of ids in memory only, cleared by every lock
+ * and after a move; [mover] moves it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class GalleryViewModel(
     private val library: MediaLibrary,
     private val orderStore: GalleryOrderStore,
+    val scope: MediaScope = MediaScope.All,
+    io: CoroutineDispatcher = Dispatchers.IO,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) : ViewModel() {
     val order: StateFlow<SortOrder> = orderStore.order
@@ -66,10 +97,66 @@ class GalleryViewModel(
             .flatMapLatest { (_, order) -> pages(order) }
             .cachedIn(viewModelScope)
 
+    private val selected = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Ids of the selected items; selection mode while not empty. */
+    val selection: StateFlow<Set<String>> = selected.asStateFlow()
+
+    val mover = FolderMover(library, viewModelScope, io, onMoved = ::clearSelection)
+
+    /** Rename and delete of the open folder (ADR 0017, D1). */
+    val editor = FolderEditor(library, viewModelScope, io)
+
+    /** Name and count of the open folder or of "Sem pasta"; empty for "Todas as mídias". */
+    val header: StateFlow<ScopeHeader> =
+        when (val current = scope) {
+            MediaScope.All -> {
+                MutableStateFlow(ScopeHeader())
+            }
+
+            else -> {
+                library
+                    .observe { access ->
+                        val folder = (current as? MediaScope.InFolder)?.let { access.folders.get(it.folderId) }
+                        if (current is MediaScope.InFolder && folder == null) {
+                            ScopeHeader(gone = true)
+                        } else {
+                            ScopeHeader(folder, access.media.count(current))
+                        }
+                    }.map { it ?: ScopeHeader() }
+                    .stateIn(viewModelScope, SharingStarted.Eagerly, ScopeHeader())
+            }
+        }
+
+    init {
+        viewModelScope.launch {
+            library.sessionStates
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { clearSelection() }
+        }
+    }
+
     fun toggleOrder() = orderStore.toggle()
 
+    /** Long press: enters selection mode with [id], or adds it when already selecting. */
+    fun startSelection(id: String) {
+        selected.value = selected.value + id
+    }
+
+    /** Tap while selecting. Deselecting the last item leaves selection mode. */
+    fun toggle(id: String) {
+        selected.value = selected.value.let { if (id in it) it - id else it + id }
+    }
+
+    fun clearSelection() {
+        selected.value = emptySet()
+    }
+
+    fun moveSelection() = mover.open(selection.value)
+
     private fun pages(order: SortOrder): Flow<PagingData<GalleryEntry>> {
-        val sources = InvalidatingPagingSourceFactory { MediaPagingSource(library.current(), order) }
+        val sources = InvalidatingPagingSourceFactory { MediaPagingSource(library.current(), order, scope) }
         val pager = Pager(config = PAGING_CONFIG, pagingSourceFactory = sources)
         val zoneId = zone()
         return channelFlow {
@@ -95,6 +182,15 @@ class GalleryViewModel(
                 initializer {
                     val container = vaultContainer()
                     GalleryViewModel(container.mediaLibrary, container.galleryOrder)
+                }
+            }
+
+        /** A folder or "Sem pasta" (ADR 0017, D1): same grid and shared order, own scope. */
+        fun factory(scope: MediaScope) =
+            viewModelFactory {
+                initializer {
+                    val container = vaultContainer()
+                    GalleryViewModel(container.mediaLibrary, container.galleryOrder, scope)
                 }
             }
     }

@@ -107,6 +107,9 @@ class GalleryPagingDatabaseTest {
             media = RoomMediaRepository(database),
             isOpen = { true },
             changes = database.invalidationTracker.createFlow("media_items", emitInitialState = false).map { },
+            folders = RoomFolderRepository(database),
+            folderChanges =
+                database.invalidationTracker.createFlow("folders", "media_items", emitInitialState = false).map { },
         )
 
     /** Every id in display order, read in one query (test only: the app never does this). */

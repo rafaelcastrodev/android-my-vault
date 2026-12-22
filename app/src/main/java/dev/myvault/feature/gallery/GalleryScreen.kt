@@ -3,17 +3,20 @@ package dev.myvault.feature.gallery
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.IntentSender
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,8 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,17 +43,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -72,7 +82,9 @@ import dev.myvault.data.video.VideoRef
 import dev.myvault.data.viewer.PhotoRef
 import dev.myvault.domain.model.GalleryMedia
 import dev.myvault.domain.model.MediaKind
+import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
+import dev.myvault.feature.folders.MoveToFolderHost
 import dev.myvault.feature.mediaimport.ImportDialogs
 import dev.myvault.feature.mediaimport.ImportViewModel
 import kotlinx.coroutines.flow.flowOf
@@ -87,6 +99,10 @@ object GalleryTags {
     const val BROKEN = "gallery_media_broken"
     const val APPEND_LOADING = "gallery_append_loading"
     const val APPEND_ERROR = "gallery_append_error"
+    const val SELECTION_CANCEL = "gallery_selection_cancel"
+    const val SELECTION_MOVE = "gallery_selection_move"
+    const val SELECTION_TITLE = "gallery_selection_title"
+    const val SELECTED_MARK = "gallery_selected_mark"
 
     /** One tile; the id is a random UUID (no name, path or content). */
     fun media(id: String): String = "gallery_media_$id"
@@ -96,13 +112,15 @@ object GalleryTags {
 fun GalleryRoute(
     onLock: () -> Unit,
     imageLoader: ImageLoader,
-    onOpenPhoto: (PhotoRef, SortOrder) -> Unit = { _, _ -> },
+    onOpenPhoto: (PhotoRef, SortOrder, MediaScope) -> Unit = { _, _, _ -> },
     onOpenVideo: (VideoRef) -> Unit = {},
     viewModel: GalleryViewModel = viewModel(factory = GalleryViewModel.Factory),
     importViewModel: ImportViewModel<IntentSender> = viewModel(factory = ImportViewModel.Factory),
 ) {
     val entries = viewModel.entries.collectAsLazyPagingItems()
     val order by viewModel.order.collectAsState()
+    val selection by viewModel.selection.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
     val importState by importViewModel.uiState.collectAsState()
     val deleteRequest by importViewModel.deleteRequest.collectAsState()
     // Photo Picker, one item (ADR 0011): no storage permission; the result is a URI with a temporary grant.
@@ -134,15 +152,25 @@ fun GalleryRoute(
         imageLoader = imageLoader,
         onLock = onLock,
         onToggleOrder = viewModel::toggleOrder,
-        onOpenPhoto = { onOpenPhoto(PhotoRef(it.id, it.date), order) },
+        onOpenPhoto = { onOpenPhoto(PhotoRef(it.id, it.date), order, MediaScope.All) },
         onOpenVideo = { onOpenVideo(VideoRef(it.id)) },
         onImport = {
             if (importViewModel.onPickRequested()) {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             }
         },
-        importEnabled = !importState.isRunning,
+        importEnabled = !importState.isRunning && selection.isEmpty(),
+        selection =
+            GallerySelection(
+                selected = selection,
+                onStart = viewModel::startSelection,
+                onToggle = viewModel::toggle,
+                onClear = viewModel::clearSelection,
+                onMove = viewModel::moveSelection,
+            ),
+        snackbar = snackbar,
     )
+    MoveToFolderHost(viewModel.mover, snackbar)
     ImportDialogs(
         state = importState,
         imageLoader = imageLoader,
@@ -154,10 +182,34 @@ fun GalleryRoute(
 }
 
 /**
+ * Multi-selection of the grid (ADR 0017, D3): long press starts it, a tap
+ * toggles while it is active, back or cancel leaves it; [onMove] opens the
+ * folder sheet. The ids are held by the ViewModel, in memory only.
+ */
+class GallerySelection(
+    val selected: Set<String>,
+    val onStart: (String) -> Unit,
+    val onToggle: (String) -> Unit,
+    val onClear: () -> Unit,
+    val onMove: () -> Unit,
+) {
+    val active: Boolean get() = selected.isNotEmpty()
+
+    override fun toString(): String = "GallerySelection(count=${selected.size})"
+
+    companion object {
+        val NONE = GallerySelection(emptySet(), {}, {}, {}, {})
+    }
+}
+
+/**
  * "Todas as mídias" (spec 9.2, ADR 0014): photos and videos together in a
  * paged grid, with a full-width header per month. Photos open the M10 viewer;
- * videos open the M11 player.
+ * videos open the M11 player. The same screen shows a folder or "Sem pasta"
+ * (ADR 0017, D1) with its own [title], a back [navigationIcon] and the
+ * folder's [menu]; there the import FAB is disabled.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GalleryScreen(
     entries: LazyPagingItems<GalleryEntry>,
@@ -171,32 +223,47 @@ fun GalleryScreen(
     zone: ZoneId = ZoneId.systemDefault(),
     onOpenPhoto: (GalleryMedia) -> Unit = {},
     onOpenVideo: (GalleryMedia) -> Unit = {},
+    title: String = stringResource(R.string.gallery_title),
+    navigationIcon: @Composable () -> Unit = {},
+    menu: @Composable RowScope.() -> Unit = {},
+    selection: GallerySelection = GallerySelection.NONE,
+    snackbar: SnackbarHostState? = null,
+    emptyTitle: String = stringResource(R.string.gallery_empty_title),
+    emptyMessage: String = stringResource(R.string.gallery_empty_message),
 ) {
+    BackHandler(enabled = selection.active, onBack = selection.onClear)
     Scaffold(
         modifier = modifier,
+        snackbarHost = { snackbar?.let { SnackbarHost(it) } },
         topBar = {
-            VaultTopBar(
-                title = stringResource(R.string.gallery_title),
-                actions = {
-                    VaultTopBarAction(
-                        icon = VaultIcons.SwapVertical,
-                        contentDescription =
-                            stringResource(
-                                when (order) {
-                                    SortOrder.NEWEST_FIRST -> R.string.gallery_order_show_oldest
-                                    SortOrder.OLDEST_FIRST -> R.string.gallery_order_show_newest
-                                },
-                            ),
-                        onClick = onToggleOrder,
-                        modifier = Modifier.testTag(GalleryTags.ORDER),
-                    )
-                    VaultTopBarAction(
-                        icon = VaultIcons.Lock,
-                        contentDescription = stringResource(R.string.action_lock),
-                        onClick = onLock,
-                    )
-                },
-            )
+            if (selection.active) {
+                SelectionTopBar(selection)
+            } else {
+                VaultTopBar(
+                    title = title,
+                    navigationIcon = navigationIcon,
+                    actions = {
+                        VaultTopBarAction(
+                            icon = VaultIcons.SwapVertical,
+                            contentDescription =
+                                stringResource(
+                                    when (order) {
+                                        SortOrder.NEWEST_FIRST -> R.string.gallery_order_show_oldest
+                                        SortOrder.OLDEST_FIRST -> R.string.gallery_order_show_newest
+                                    },
+                                ),
+                            onClick = onToggleOrder,
+                            modifier = Modifier.testTag(GalleryTags.ORDER),
+                        )
+                        VaultTopBarAction(
+                            icon = VaultIcons.Lock,
+                            contentDescription = stringResource(R.string.action_lock),
+                            onClick = onLock,
+                        )
+                        menu()
+                    },
+                )
+            }
         },
         floatingActionButton = {
             if (importEnabled) {
@@ -215,7 +282,7 @@ fun GalleryScreen(
             entries.itemCount > 0 -> {
                 // A fresh scroll state per order: after a toggle the list starts at its top.
                 key(order) {
-                    GalleryGrid(entries, imageLoader, zone, contentModifier, onOpenPhoto, onOpenVideo)
+                    GalleryGrid(entries, imageLoader, zone, contentModifier, onOpenPhoto, onOpenVideo, selection)
                 }
             }
 
@@ -230,8 +297,8 @@ fun GalleryScreen(
             refresh is LoadState.NotLoading && entries.loadState.append.endOfPaginationReached -> {
                 EmptyState(
                     icon = VaultIcons.Gallery,
-                    title = stringResource(R.string.gallery_empty_title),
-                    message = stringResource(R.string.gallery_empty_message),
+                    title = emptyTitle,
+                    message = emptyMessage,
                     modifier = contentModifier,
                 )
             }
@@ -241,6 +308,29 @@ fun GalleryScreen(
             }
         }
     }
+}
+
+/** Replaces the top bar while selecting: cancel, count and "Mover" (ADR 0017, D3). */
+@Composable
+private fun SelectionTopBar(selection: GallerySelection) {
+    val count = selection.selected.size
+    VaultTopBar(
+        title = pluralStringResource(R.plurals.selection_count, count, count),
+        modifier = Modifier.testTag(GalleryTags.SELECTION_TITLE),
+        navigationIcon = {
+            IconButton(onClick = selection.onClear, modifier = Modifier.testTag(GalleryTags.SELECTION_CANCEL)) {
+                Icon(
+                    painter = painterResource(VaultIcons.Close),
+                    contentDescription = stringResource(R.string.selection_cancel),
+                )
+            }
+        },
+        actions = {
+            TextButton(onClick = selection.onMove, modifier = Modifier.testTag(GalleryTags.SELECTION_MOVE)) {
+                Text(stringResource(R.string.selection_move))
+            }
+        },
+    )
 }
 
 private const val CONTENT_HEADER = "header"
@@ -255,6 +345,7 @@ private fun GalleryGrid(
     modifier: Modifier = Modifier,
     onOpenPhoto: (GalleryMedia) -> Unit,
     onOpenVideo: (GalleryMedia) -> Unit,
+    selection: GallerySelection,
 ) {
     val spacing = VaultTheme.spacing
     LazyVerticalGrid(
@@ -293,7 +384,7 @@ private fun GalleryGrid(
                 }
 
                 is GalleryEntry.Media -> {
-                    MediaTile(entry.media, imageLoader, zone, onOpenPhoto, onOpenVideo)
+                    MediaTile(entry.media, imageLoader, zone, onOpenPhoto, onOpenVideo, selection)
                 }
 
                 // Placeholders are disabled (D3); a slot is never empty.
@@ -357,7 +448,10 @@ private fun describe(
  * Square tile. A broken item (status ERROR: no readable content) shows the
  * error icon without asking the loader, since rebuilding its thumbnail would
  * need the missing content. Videos carry a play badge with the duration.
+ * Long press selects (ADR 0017, D3); while selecting, a tap toggles and the
+ * tile shows whether it is selected.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaTile(
     media: GalleryMedia,
@@ -365,15 +459,34 @@ private fun MediaTile(
     zone: ZoneId,
     onOpenPhoto: (GalleryMedia) -> Unit,
     onOpenVideo: (GalleryMedia) -> Unit,
+    selection: GallerySelection,
 ) {
     val description = describe(media, zone)
+    val selecting = selection.active
+    val isSelected = media.id in selection.selected
+    val selectedLabel = stringResource(if (isSelected) R.string.selection_selected else R.string.selection_not_selected)
+    val selectLabel = stringResource(R.string.selection_select_action)
     Box(
         modifier =
             Modifier
                 .aspectRatio(1f)
-                .clickable { if (media.kind == MediaKind.IMAGE) onOpenPhoto(media) else onOpenVideo(media) }
-                .semantics(mergeDescendants = true) { contentDescription = description }
-                .testTag(GalleryTags.media(media.id)),
+                .combinedClickable(
+                    onLongClick = { selection.onStart(media.id) },
+                    onLongClickLabel = selectLabel,
+                    onClick = {
+                        when {
+                            selecting -> selection.onToggle(media.id)
+                            media.kind == MediaKind.IMAGE -> onOpenPhoto(media)
+                            else -> onOpenVideo(media)
+                        }
+                    },
+                ).semantics(mergeDescendants = true) {
+                    contentDescription = description
+                    if (selecting) {
+                        selected = isSelected
+                        stateDescription = selectedLabel
+                    }
+                }.testTag(GalleryTags.media(media.id)),
     ) {
         if (media.isBroken) {
             Box(
@@ -401,6 +514,29 @@ private fun MediaTile(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
             )
         }
+        if (selecting) SelectionMark(isSelected)
+    }
+}
+
+@Composable
+private fun SelectionMark(selected: Boolean) {
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .then(if (selected) Modifier.background(SELECTED_SCRIM) else Modifier),
+    ) {
+        Icon(
+            painter = painterResource(if (selected) VaultIcons.CheckCircleFilled else VaultIcons.RadioUnchecked),
+            contentDescription = null,
+            tint = if (selected) MaterialTheme.colorScheme.primary else Color.White,
+            modifier =
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp)
+                    .size(24.dp)
+                    .then(if (selected) Modifier.testTag(GalleryTags.SELECTED_MARK) else Modifier),
+        )
     }
 }
 
@@ -436,6 +572,7 @@ private val TILE_MIN_SIZE = 96.dp
 private val TILE_GAP = 2.dp
 private val FAB_CLEARANCE = 88.dp
 private val BADGE_SCRIM = Color.Black.copy(alpha = 0.6f)
+private val SELECTED_SCRIM = Color.Black.copy(alpha = 0.35f)
 
 @Preview
 @Composable

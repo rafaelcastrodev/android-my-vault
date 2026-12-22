@@ -22,6 +22,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import coil3.ImageLoader
+import dev.myvault.feature.folders.FolderContentRoute
 import dev.myvault.feature.folders.FoldersRoute
 import dev.myvault.feature.gallery.GalleryRoute
 import dev.myvault.feature.settings.SettingsRoute
@@ -94,10 +95,23 @@ fun VaultNavHost(
                             onOpenVideo = navigator::openVideo,
                         )
                     }
-                    entry<VaultRoute.Folders> { FoldersRoute() }
+                    entry<VaultRoute.Folders> { FoldersRoute(onOpenFolder = navigator::openFolder, onLock = onLock) }
+                    // Fixed key: the folder id never enters Navigation 3's saved-state keys (ADR 0017, D1).
+                    entry<VaultRoute.FolderContent>(clazzContentKey = { "folder" }) {
+                        FolderContentRoute(
+                            scope = it.scope,
+                            token = it.token,
+                            imageLoader = imageLoader,
+                            onBack = { navigator.goBack() },
+                            onClosed = navigator::closeFolder,
+                            onLock = onLock,
+                            onOpenPhoto = navigator::openPhoto,
+                            onOpenVideo = navigator::openVideo,
+                        )
+                    }
                     entry<VaultRoute.Settings> { SettingsRoute(onLock = onLock) }
                     entry<VaultRoute.Viewer>(clazzContentKey = { "viewer" }) {
-                        ViewerRoute(it.initial, it.order, onClose = { navigator.goBack() }, onLock = onLock)
+                        ViewerRoute(it.initial, it.order, it.scope, onClose = { navigator.goBack() }, onLock = onLock)
                     }
                     // Fixed key: the video ID never enters Navigation 3's saved-state keys (ADR 0016, D4).
                     entry<VaultRoute.Player>(clazzContentKey = { "player" }) {

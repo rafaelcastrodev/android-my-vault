@@ -22,3 +22,4 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0014](0014-unified-gallery-and-paging.md) | Galeria unificada e paginação | Aceita | — |
 | [0015](0015-image-viewer.md) | Visualizador de imagens | Aceita | — |
 | [0016](0016-video-player.md) | Player de vídeo com streaming criptográfico | Aceita | — |
+| [0017](0017-folders-and-library-management.md) | Pastas e gerenciamento da biblioteca | Aceita | — |

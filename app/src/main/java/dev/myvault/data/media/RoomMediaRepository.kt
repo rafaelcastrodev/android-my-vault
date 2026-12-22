@@ -68,11 +68,40 @@ class RoomMediaRepository(
     override suspend fun photoNeighbor(
         order: SortOrder,
         after: MediaCursor,
-    ): MediaItem? =
-        when (order) {
-            SortOrder.NEWEST_FIRST -> dao.photoDesc(after.sortDate, after.id)
-            SortOrder.OLDEST_FIRST -> dao.photoAsc(after.sortDate, after.id)
-        }.firstOrNull()?.toDomain()
+        scope: MediaScope,
+    ): MediaItem? {
+        val newest = order == SortOrder.NEWEST_FIRST
+        val rows =
+            when (scope) {
+                MediaScope.All -> {
+                    if (newest) dao.photoDesc(after.sortDate, after.id) else dao.photoAsc(after.sortDate, after.id)
+                }
+
+                MediaScope.Unfiled -> {
+                    if (newest) {
+                        dao.photoUnfiledDesc(after.sortDate, after.id)
+                    } else {
+                        dao.photoUnfiledAsc(after.sortDate, after.id)
+                    }
+                }
+
+                is MediaScope.InFolder -> {
+                    if (newest) {
+                        dao.photoFolderDesc(scope.folderId, after.sortDate, after.id)
+                    } else {
+                        dao.photoFolderAsc(scope.folderId, after.sortDate, after.id)
+                    }
+                }
+            }
+        return rows.firstOrNull()?.toDomain()
+    }
+
+    override suspend fun count(scope: MediaScope): Int =
+        when (scope) {
+            MediaScope.All -> dao.countAll()
+            MediaScope.Unfiled -> dao.countUnfiled()
+            is MediaScope.InFolder -> dao.countInFolder(scope.folderId)
+        }
 
     override suspend fun findByContentSha256(sha256: ByteArray): MediaItem? {
         require(sha256.size == SHA256_BYTES) { "sha256 must have $SHA256_BYTES bytes" }

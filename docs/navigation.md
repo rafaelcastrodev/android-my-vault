@@ -1,4 +1,4 @@
-# Navegação e design system (M1, portão no M4, galeria no M9, visualizador no M10, player no M11)
+# Navegação e design system (M1, portão no M4, galeria no M9, visualizador no M10, player no M11, pastas no M12)
 
 ## Estrutura
 
@@ -39,10 +39,11 @@ do atraso. Nenhuma tela do portão usa `Dialog`/`Popup` (janelas separadas).
 
 | Rota | Tela | Destino de topo | Observação |
 |---|---|---|---|
-| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias": grade paginada (M9, ADR 0014) com cabeçalho por mês, selo de vídeo e ícone de erro; fotos abrem o visualizador, vídeos abrem o player (M11). Barra superior: inverter a ordem e bloquear. FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`), com a prévia pela `VaultThumbnail` (M8, ADR 0013) |
-| `VaultRoute.Viewer(initial, order)` | `ViewerRoute` / `ViewerScreen` | Galeria | Foto em tela cheia, sem barra/rail. Pinça/pan, anterior/próxima somente entre fotos, fechar/bloquear, carregamento/erro/nova tentativa (M10, ADR 0015) |
-| `VaultRoute.Player(video)` | `PlayerRoute` / `PlayerScreen` | Galeria | Um vídeo, sem barra/rail e sem anterior/próxima. Superfície, fechar/bloquear, reproduzir/pausar, seek com posição/duração, silenciar, tela cheia (abre em tela cheia; controles somem 2 s após o último toque durante a reprodução; toque no centro pausa e mostra controles e barras; fora do centro alterna os controles; reproduzir volta à tela cheia); carregando, "formato não suportado" e "não foi possível ler" (com nova tentativa) (M11, ADR 0016) |
-| `VaultRoute.Folders` | `FoldersRoute` / `FoldersScreen` | Pastas | Placeholder (M2/M12) |
+| `VaultRoute.Gallery` | `GalleryRoute` / `GalleryScreen` | Galeria (raiz) | "Todas as mídias": grade paginada (M9, ADR 0014) com cabeçalho por mês, selo de vídeo e ícone de erro; fotos abrem o visualizador, vídeos abrem o player (M11). Toque longo entra em seleção múltipla com "Mover" (M12, ADR 0017). Barra superior: inverter a ordem e bloquear. FAB "Importar" abre o Photo Picker (M6, ADR 0011) e mostra os diálogos de importação (`feature/mediaimport`), com a prévia pela `VaultThumbnail` (M8, ADR 0013) |
+| `VaultRoute.Viewer(initial, order, scope)` | `ViewerRoute` / `ViewerScreen` | Galeria ou Pastas | Foto em tela cheia, sem barra/rail. Pinça/pan, anterior/próxima somente entre fotos do escopo (todas, uma pasta ou "Sem pasta"), "Mover para pasta", fechar/bloquear, carregamento/erro/nova tentativa (M10, ADR 0015; M12, ADR 0017) |
+| `VaultRoute.Player(video)` | `PlayerRoute` / `PlayerScreen` | Galeria | Um vídeo, sem barra/rail e sem anterior/próxima. Superfície, fechar/bloquear, reproduzir/pausar, seek com posição/duração, silenciar, tela cheia (abre em tela cheia; controles somem 2 s após o último toque durante a reprodução; toque no centro pausa e mostra controles e barras; fora do centro alterna os controles; reproduzir volta à tela cheia); carregando, "formato não suportado" e "não foi possível ler" (com nova tentativa); "Mover para pasta" (M11, ADR 0016; M12, ADR 0017) |
+| `VaultRoute.Folders` | `FoldersRoute` / `FoldersScreen` | Pastas | "Sem pasta" fixa e pastas por nome com contagem, paginadas; FAB "Nova pasta"; renomear/excluir no menu da linha (M12, ADR 0017) |
+| `VaultRoute.FolderContent(scope, token)` | `FolderContentRoute` / `GalleryScreen` | Pastas | Grade de uma pasta ou de "Sem pasta": escopo próprio, ordem global, título "nome (N)", voltar, renomear/excluir na barra (só pasta), seleção múltipla; sem importar. Fecha sozinha se a pasta deixa de existir (M12, ADR 0017) |
 | `VaultRoute.Settings` | `SettingsRoute` / `SettingsScreen` | Configurações | "Bloquear agora" e toggle de biometria (ativar pede PIN atual + digital, numa tela de PIN dentro da rota); troca de PIN e tempo de bloqueio no M14 |
 
 Política de pilha (`VaultNavigator`):
@@ -65,9 +66,14 @@ Política de pilha (`VaultNavigator`):
   player aberto, novos pedidos de foto/vídeo são ignorados
   (`isFullScreen`). Fechar/voltar libera o player antes da animação;
   bloquear descarta a rota. `clazzContentKey = { "player" }`.
-- Rotas futuras (pasta aberta) entram como
-  novos `VaultRoute` empilhados acima do destino de topo; o destino de topo
-  ativo é o último da pilha que seja de topo (`currentTopLevelOf`).
+- A pasta aberta entra acima de Pastas (`openFolder(scope)`), só quando o
+  topo é `Folders` e o escopo não é "todas"; `closeFolder()` só desempilha
+  `FolderContent`. `clazzContentKey = { "folder" }`; cada abertura recebe
+  um `token` em memória e o ViewModel usa `key = "folder-$token"`, para
+  não reaproveitar o da pasta anterior. Fotos abertas dela levam o escopo
+  (`openPhoto(ref, order, scope)`); vídeos abrem o player normalmente.
+- O destino de topo ativo é o último da pilha que seja de topo
+  (`currentTopLevelOf`).
 
 ## Galeria (M9, ADR 0014)
 
@@ -95,6 +101,42 @@ GalleryRoute
   bloqueios e a trocas de aba.
 - Descrição de cada célula: tipo, duração (vídeo) e data/hora completas; o
   selo não é lido separadamente.
+
+## Pastas (M12, ADR 0017)
+
+```
+FoldersRoute
+├── FoldersViewModel: folders (Pager por sessão, FolderPagingSource), unfiledCount,
+│                     editor (FolderEditor), keys (OpaqueKeys)
+└── FoldersScreen (FoldersTags.LIST)
+    ├── VaultTopBar: bloquear;  FAB (CREATE) → FolderNameDialog
+    ├── "Sem pasta" (UNFILED) → openFolder(MediaScope.Unfiled)
+    ├── pastas (folder(id)): ícone, nome, contagem; menu (menu(id)) → RENAME | DELETE
+    └── rodapé: LOAD_ERROR | carregando | EMPTY_HINT
+
+FolderContentRoute (viewModel key "folder-$token")
+├── GalleryViewModel(scope): grade, ScopeHeader (pasta, contagem, gone), seleção, mover, editor
+└── GalleryScreen: título "nome (N)", BACK, MENU → renomear/excluir, sem FAB
+
+Seleção (GalleryScreen, em qualquer escopo)
+├── toque longo → startSelection; toque → toggle; voltar/fechar → clearSelection
+└── SelectionTopBar: SELECTION_CANCEL, SELECTION_TITLE ("N selecionados"), SELECTION_MOVE
+
+MoveToFolderHost(FolderMover)   — galeria, pasta, visualizador (MoveToFolderViewModel), player
+└── ModalBottomSheet SecureOn (MoveSheetTags.SHEET): UNFILED, folder(id), NEW_FOLDER → diálogo → cria e move
+```
+
+- Excluir: `FolderDeleteDialog` com a contagem; transação `UPDATE
+  media_items SET folderId = NULL` + `DELETE`. Por dentro, o cabeçalho vira
+  `gone` e a rota fecha.
+- Diálogos (`FolderDialogTags`), folha e menu das linhas são janelas
+  separadas com `SecureFlagPolicy.SecureOn`. O texto digitado fica no
+  `FolderEditor` (ViewModel); o campo pede
+  `IME_FLAG_NO_PERSONALIZED_LEARNING` (`InterceptPlatformTextInput`) e
+  desliga a correção automática.
+- Chaves da lista e da folha: `OpaqueKeys` (números em memória), porque a
+  chave de um item de lazy layout pode ir para o estado salvo.
+- Cada mudança de sessão limpa seleção, folha, diálogos e mensagens.
 
 ## Player (M11, ADR 0016)
 
@@ -152,7 +194,7 @@ de zoom, com ações acessíveis para ampliar e restaurar encaixe.
 | `VaultDarkColorScheme` | `theme/Color.kt` | Paleta |
 | `VaultSpacing` | `theme/Theme.kt` | Escala 4/8/16/24/32 dp e largura máxima de conteúdo |
 | `VaultIcons` | `component/VaultIcons.kt` | Material Symbols (Apache 2.0) como vector drawables; variantes `*Filled` para item selecionado |
-| `VaultTopBar`, `VaultTopBarAction` | `component/VaultTopBar.kt` | Barra superior; ação só-ícone com descrição obrigatória |
+| `VaultTopBar`, `VaultTopBarAction` | `component/VaultTopBar.kt` | Barra superior (título em uma linha com reticências, ícone de navegação opcional); ação só-ícone com descrição obrigatória |
 | `EmptyState` | `component/StatusStates.kt` | Ícone, título, mensagem e ação opcional |
 | `LoadingState` | `component/StatusStates.kt` | Progresso indeterminado com descrição acessível |
 | `ErrorState` | `component/StatusStates.kt` | Erro genérico recuperável (sem detalhes internos) + "Tentar novamente"; live region |
@@ -164,6 +206,7 @@ de zoom, com ações acessíveis para ampliar e restaurar encaixe.
 Test tags públicas: `StatusStateTags`, `PinInputTags`, `PinEntryTags`,
 `LockScreenTags`, `SetupTags`, `UnrecoverableTags`, `SettingsTags`,
 `VaultNavTags`, `VaultAppTags`, `GalleryTags`, `VaultThumbnailTags`, `ViewerTags`,
-`PlayerTags`.
+`PlayerTags`, `FoldersTags`, `FolderContentTags`, `FolderDialogTags`,
+`MoveSheetTags`.
 
 Strings de UI: `res/values/strings.xml` (pt-BR).

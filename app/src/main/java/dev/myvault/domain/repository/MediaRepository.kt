@@ -16,11 +16,18 @@ interface MediaRepository {
 
     suspend fun get(id: String): MediaItem?
 
-    /** One adjacent photo, filtering IMAGE in the database before LIMIT (ADR 0015 D4). */
+    /**
+     * One adjacent photo, filtering IMAGE in the database before LIMIT (ADR 0015 D4),
+     * inside [scope] (ADR 0017, D4).
+     */
     suspend fun photoNeighbor(
         order: SortOrder,
         after: MediaCursor,
+        scope: MediaScope = MediaScope.All,
     ): MediaItem?
+
+    /** How many items [scope] holds (ADR 0017, D1/D2). */
+    suspend fun count(scope: MediaScope): Int
 
     /** The item whose plaintext has this SHA-256, if any (deduplication, ADR 0011 D5). */
     suspend fun findByContentSha256(sha256: ByteArray): MediaItem?
