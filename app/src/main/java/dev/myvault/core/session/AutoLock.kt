@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import dev.myvault.core.security.BootClock
 import dev.myvault.domain.model.AutoLockTimeout
 import kotlinx.coroutines.CoroutineDispatcher
@@ -82,7 +83,13 @@ class AndroidScreenOffSignal(
                         if (intent.action == Intent.ACTION_SCREEN_OFF) onScreenOff()
                     }
                 }
-            appContext.registerReceiver(created, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
+            // ContextCompat: the exported flag exists since API 33 (ADR 0023).
+            ContextCompat.registerReceiver(
+                appContext,
+                created,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
             receiver = created
         }
     }

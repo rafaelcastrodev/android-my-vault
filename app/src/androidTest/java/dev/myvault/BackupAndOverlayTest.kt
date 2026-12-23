@@ -1,5 +1,6 @@
 package dev.myvault
 
+import android.os.Build
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -7,6 +8,7 @@ import dev.myvault.feature.lock.LockScreenTags
 import dev.myvault.testing.VaultTestRule
 import dev.myvault.testing.waitForTag
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -15,7 +17,7 @@ import org.junit.runner.RunWith
 /**
  * M14 posture on the device (ADR 0019): the backup manager refuses the app
  * (`bmgr backupnow`), and the activity window asks the system to hide
- * non-system overlays while it is visible (D6).
+ * non-system overlays while it is visible (D6; Android 12+ only, ADR 0023).
  */
 @RunWith(AndroidJUnit4::class)
 class BackupAndOverlayTest {
@@ -42,6 +44,7 @@ class BackupAndOverlayTest {
 
     @Test
     fun activityWindowHidesNonSystemOverlays() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         compose.waitForTag(LockScreenTags.ROOT, timeoutMs = 5_000)
         // The flag is private to the framework; the window manager's dump is the public evidence.
         val dump = shell("dumpsys window windows")

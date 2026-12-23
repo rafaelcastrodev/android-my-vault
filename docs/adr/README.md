@@ -11,7 +11,7 @@ no histórico do git (commit `2c3b149`).
 
 | ADR | Título | Status | Bloqueia |
 |---|---|---|---|
-| [0001](0001-platform-and-build.md) | Plataforma, SDKs e build | Aceita | — |
+| [0001](0001-platform-and-build.md) | Plataforma, SDKs e build | Aceita | `minSdk` substituído pelo ADR 0023 |
 | [0002](0002-content-encryption-format.md) | Criptografia e formato dos objetos | Aceita | — |
 | [0003](0003-key-management-pin-biometrics.md) | Hierarquia de chaves, PIN e biometria | Aceita | — |
 | [0004](0004-private-storage-and-metadata.md) | Armazenamento privado e proteção de metadados | Aceita | — |
@@ -29,6 +29,7 @@ no histórico do git (commit `2c3b149`).
 | [0016](0016-video-player.md) | Player de vídeo com streaming criptográfico | Aceita | — |
 | [0017](0017-folders-and-library-management.md) | Pastas e gerenciamento da biblioteca | Aceita | — |
 | [0018](0018-vault-item-deletion.md) | Exclusão de itens do Vault e manutenção | Aceita | — |
-| [0019](0019-settings-hardening-and-privacy.md) | Configurações, hardening e privacidade | Aceita | Substitui a D2 do ADR 0009 |
+| [0019](0019-settings-hardening-and-privacy.md) | Configurações, hardening e privacidade | Aceita | Substitui a D2 do ADR 0009; D6 limitada ao Android 12+ pelo ADR 0023 |
 | [0020](0020-integration-performance-and-release.md) | Lote, robustez, desempenho e release pessoal | Aceita | — |
 | [0021](0021-export-to-gallery.md) | Exportar para a galeria | Aceita | Exceção à regra de armazenamento (spec 2.1) |
+| [0023](0023-minimum-android-version.md) | Versão mínima do Android | Aceita | Substitui o `minSdk` do ADR 0001 |

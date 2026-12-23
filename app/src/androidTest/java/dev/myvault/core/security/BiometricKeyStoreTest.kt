@@ -1,5 +1,6 @@
 package dev.myvault.core.security
 
+import android.os.Build
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -56,7 +57,13 @@ class BiometricKeyStoreTest {
         assertEquals(0, info.userAuthenticationValidityDurationSeconds)
         assertTrue(info.isInvalidatedByBiometricEnrollment)
         assertTrue(info.isUserAuthenticationRequirementEnforcedBySecureHardware)
-        assertEquals(KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT, info.securityLevel)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            assertEquals(KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT, info.securityLevel)
+        } else {
+            // The security level exists since API 31 (ADR 0023).
+            @Suppress("DEPRECATION")
+            assertTrue(info.isInsideSecureHardware)
+        }
     }
 
     @Test

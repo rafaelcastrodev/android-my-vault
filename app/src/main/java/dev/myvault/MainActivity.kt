@@ -1,6 +1,7 @@
 package dev.myvault
 
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.WindowManager
@@ -17,12 +18,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Every screen of the single activity is sensitive (ADR 0009, D1): no screenshots,
-        // screen recording or recents thumbnail.
+        // screen recording or recents thumbnail. Below API 33 only FLAG_SECURE covers the
+        // thumbnail (ADR 0023).
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        setRecentsScreenshotEnabled(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
         // Non-system overlays (other apps' floating windows) are hidden while this window is
-        // visible (ADR 0019, D6); requires HIDE_OVERLAY_WINDOWS, a normal permission.
-        window.setHideOverlayWindows(true)
+        // visible (ADR 0019, D6); requires HIDE_OVERLAY_WINDOWS, a normal permission. Android 11
+        // has no equivalent (ADR 0023).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
         super.onCreate(savedInstanceState)
         // The UI is always dark, so system bar icons stay light regardless of the system theme.
         enableEdgeToEdge(

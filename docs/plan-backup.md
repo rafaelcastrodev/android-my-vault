@@ -1,7 +1,7 @@
 # Plano — Backup criptografado e restauração (Atividade 2)
 
 **Criado em:** 2026-12-23, sobre a versão 1.1.0 (`05ea9bc`).
-**Resultado:** versão 1.2.0 (`versionCode` 4), ADR 0022.
+**Resultado:** versão 1.2.0 (`versionCode` 5), ADR 0022.
 **Execução:** 10 sessões independentes. Cada uma começa sem contexto da
 anterior e termina com `main` verde e um commit.
 
@@ -57,7 +57,7 @@ antecipar a sessão seguinte.
 
 Gravar o Vault inteiro, cifrado, numa pasta escolhida pelo usuário (pendrive,
 cartão SD ou pasta depois copiada para um PC) e restaurá-lo num app recém
-instalado, no mesmo aparelho ou em outro com Android 13+ e arm64.
+instalado, no mesmo aparelho ou em outro com Android 11+ e arm64.
 
 **Fora do escopo:** nuvem, backup agendado, transferência direta entre
 aparelhos, mesclar Vaults, restaurar itens avulsos.
@@ -151,7 +151,7 @@ em `docs/plan-export-and-backup.md`.
 
 **Pedir ao usuário no início:** pendrive conectável ao aparelho, com dados que
 possam ser apagados, e seu formato (FAT32/exFAT); quantidade e tamanho do Vault
-real (Configurações > Armazenamento); se há outro aparelho Android 13+ arm64
+real (Configurações > Armazenamento); se há outro aparelho Android 11+ arm64
 para a S10.
 
 **Medir, só com dados de teste:**
@@ -441,11 +441,11 @@ abaixo.
   `README.md` (estado, estrutura, limites, testes opt-in), `CLAUDE.md`,
   `docs/release.md` (versão, guarda da chave), índice de ADRs e resultados no
   ADR 0022.
-- `versionCode` 4, `versionName` 1.2.0. O usuário roda
+- `versionCode` 5, `versionName` 1.2.0. O usuário roda
   `bash signing/release.sh --install`: a senha é digitada só por ele.
 
 **Pronto quando:** as duas verificações Gradle verdes, APK assinado conferido
-e instalado por cima da 1.1.0, com o Vault real abrindo normalmente.
+e instalado por cima da 1.1.1, com o Vault real abrindo normalmente.
 **Commit:** `chore(release): release 1.2.0 with encrypted backup and restore`
 
 ---

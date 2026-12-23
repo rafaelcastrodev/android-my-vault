@@ -1,5 +1,6 @@
 package dev.myvault.core.security
 
+import android.os.Build
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -69,10 +70,16 @@ class KeystoreVaultKeysTest {
                     ).getKeySpec(key, KeyInfo::class.java) as KeyInfo
             assertEquals(256, info.keySize)
             assertFalse(info.isUserAuthenticationRequired)
-            assertTrue(
-                info.securityLevel == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT ||
-                    info.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX,
-            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                assertTrue(
+                    info.securityLevel == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT ||
+                        info.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX,
+                )
+            } else {
+                // The security level exists since API 31 (ADR 0023).
+                @Suppress("DEPRECATION")
+                assertTrue(info.isInsideSecureHardware)
+            }
             assertEquals(KeyProperties.PURPOSE_SIGN, info.purposes)
         }
 

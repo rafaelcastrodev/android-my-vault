@@ -3,10 +3,12 @@ package dev.myvault
 import android.Manifest
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -15,11 +17,7 @@ class SecurityPostureTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private fun requestedPermissions(): List<String> {
-        val info =
-            context.packageManager.getPackageInfo(
-                context.packageName,
-                PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
-            )
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
         return info.requestedPermissions.orEmpty().toList()
     }
 
@@ -58,10 +56,11 @@ class SecurityPostureTest {
         assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.WAKE_LOCK))
     }
 
-    /** ADR 0019, D6: normal permission behind Window.setHideOverlayWindows. */
+    /** ADR 0019, D6: normal permission behind Window.setHideOverlayWindows; unknown to Android 11 (ADR 0023). */
     @Test
     fun hideOverlayWindowsIsRequestedAndGranted() {
         assertTrue(Manifest.permission.HIDE_OVERLAY_WINDOWS in requestedPermissions())
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         assertEquals(
             PackageManager.PERMISSION_GRANTED,
             context.checkSelfPermission(Manifest.permission.HIDE_OVERLAY_WINDOWS),

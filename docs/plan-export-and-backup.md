@@ -8,7 +8,7 @@ aprovadas; onde o texto da Atividade 1 divergir do ADR 0021, vale o ADR.
 | Atividade | Resultado | Versão | ADR |
 |---|---|---|---|
 | 1. Exportar para a galeria | Devolver fotos e vídeos escolhidos à galeria do aparelho | 1.1.0 (`versionCode` 3) | 0021 |
-| 2. Backup e restauração | Levar o Vault inteiro, cifrado, para outro aparelho ou para depois de um reset | 1.2.0 (`versionCode` 4) | 0022 |
+| 2. Backup e restauração | Levar o Vault inteiro, cifrado, para outro aparelho ou para depois de um reset | 1.2.0 (`versionCode` 5) | 0022 |
 
 São independentes. A 1 vem antes por ser menor e já dar uma saída para itens
 importantes. **Até a Atividade 2 terminar com uma restauração testada, resetar

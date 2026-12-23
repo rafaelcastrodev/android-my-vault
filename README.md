@@ -3,7 +3,8 @@
 Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Uso pessoal, um aparelho.
 
-**Estado:** versão 1.1.0 (`versionCode` 3) concluída. Ela acrescenta a
+**Estado:** versão 1.1.1 (`versionCode` 4), que aceita Android 11+
+([ADR 0023](docs/adr/0023-minimum-android-version.md)). A 1.1.0 acrescentou a
 exportação para a galeria: na seleção, no visualizador ou no player, o usuário
 devolve as mídias escolhidas ao aparelho, em `Pictures/Exportados` e
 `Movies/Exportados`, e decide se elas continuam no Vault
@@ -23,7 +24,7 @@ devolve as mídias escolhidas ao aparelho, em `Pictures/Exportados` e
 - JDK 17+ (testado com OpenJDK 21).
 - Android SDK com `platforms;android-37.2` e `build-tools` 36.x
   (`ANDROID_HOME` ou `local.properties` com `sdk.dir`).
-- Aparelho Android 13+ (API 33) com depuração USB autorizada.
+- Aparelho Android 11+ (API 30, ADR 0023) com depuração USB autorizada.
   Aparelho de referência: moto g86 5G, Android 17.
 
 O Gradle é baixado pelo wrapper (`./gradlew`).

@@ -83,8 +83,9 @@ O script:
 Sem a senha, `./gradlew check assembleRelease` gera
 `app-release-unsigned.apk`, como antes.
 
-Configuração: v1 desligado, v2 e v3 ligados. Com `minSdk` 33 o APK sai só com
-o esquema v3 (verificado no 1.0.0), suportado desde a API 28.
+Configuração: v1 desligado, v2 e v3 ligados. Com `minSdk` 33 o APK saiu só com
+o esquema v3 (verificado no 1.0.0), suportado desde a API 28. Com `minSdk` 30
+(ADR 0023) continua só com o v3 (verificado no 1.1.1).
 
 ## 3. Verificações antes de instalar
 
@@ -98,8 +99,8 @@ unzip -o -q $APK 'classes*.dex' -d /tmp/vault-dex
 for f in /tmp/vault-dex/classes*.dex; do $BT/dexdump -d $f | grep -c 'Landroid/util/Log;'; done   # 0 em cada
 ```
 
-Esperado: `package: name='br.com.heavygo.maivault' versionCode='3'
-versionName='1.1.0'`, `native-code: 'arm64-v8a'`, "Verified using v3 scheme:
+Esperado: `package: name='br.com.heavygo.maivault' versionCode='4'
+versionName='1.1.1'`, `native-code: 'arm64-v8a'`, "Verified using v3 scheme:
 true", `Signer #1 certificate DN: CN=Vault pessoal` e o SHA-256 do certificado
 igual ao da chave pessoal:
 
