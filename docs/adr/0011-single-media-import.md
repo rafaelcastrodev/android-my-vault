@@ -4,6 +4,12 @@
 implementação, todas na opção recomendada. As "Escolhas de implementação"
 derivam delas e não mudam nenhuma decisão aprovada.
 
+> **Atualização do M15 (ADR 0020, D1):** a importação aceita várias mídias
+> pelo `PickMultipleVisualMedia`, processadas uma por vez por este mesmo
+> fluxo; a de uma mídia é um lote de um item. `ImportState.Finished` carrega
+> a lista de resultados e o reconciliador recebe o conjunto de operações
+> ativas.
+
 > **Atualização do M7 (ADR 0012):** depois da transação a operação não vai
 > mais direto para `ORIGINAL_REMAINS`. Ela fica em `READY_TO_DELETE_ORIGINAL`
 > enquanto a exclusão do original é oferecida, ou termina em

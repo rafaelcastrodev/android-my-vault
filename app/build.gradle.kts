@@ -18,17 +18,46 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.myvault"
+        applicationId = "br.com.heavygo.maivault"
         minSdk = 33
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Personal release key (ADR 0020, D4): a PKCS#12 file outside the repository. Its path and
+    // alias come from ~/.gradle/gradle.properties; the password only from the environment, read
+    // with `read -s` right before the build. Without the password the release stays unsigned,
+    // so `check assembleRelease` keeps working without the key.
+    val releaseStoreFile = providers.gradleProperty("myvault.release.storeFile").orNull
+    val releaseStorePassword = providers.environmentVariable("MYVAULT_KEYSTORE_PASSWORD").orNull
+    val releaseSigning =
+        if (releaseStoreFile != null && !releaseStorePassword.isNullOrEmpty()) {
+            signingConfigs.create("release") {
+                storeFile = file(releaseStoreFile)
+                storeType = "pkcs12"
+                storePassword = releaseStorePassword
+                keyAlias = providers.gradleProperty("myvault.release.keyAlias").getOrElse("myvault")
+                // PKCS#12 keeps a single password for the store and the key.
+                keyPassword = releaseStorePassword
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        } else {
+            null
+        }
+
     buildTypes {
+        debug {
+            // Debug installs next to the personal release (ADR 0020, D3): the instrumented
+            // suite wipes its vault and never touches br.com.heavygo.maivault.
+            applicationIdSuffix = ".debug"
+        }
         release {
+            signingConfig = releaseSigning
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

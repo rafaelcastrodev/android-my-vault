@@ -1,5 +1,6 @@
 package dev.myvault.core.session
 
+import dev.myvault.core.database.DatabaseUnavailableException
 import dev.myvault.core.security.BiometricSlotManager
 import dev.myvault.core.security.FakeBiometricKeyStore
 import dev.myvault.core.security.FakeBootClock
@@ -35,6 +36,7 @@ class VaultAccessTest {
     private var biometricAvailable = true
     private var openGate: CompletableDeferred<Unit>? = null
     private var openEntered: CompletableDeferred<Unit>? = null
+    private var openFailure: Exception? = null
     private lateinit var session: VaultSession<VaultSessionTest.FakeHandle>
     private val keyDirectory by lazy { File(folder.root, "vault/keys") }
 
@@ -48,6 +50,7 @@ class VaultAccessTest {
                 openDatabase = {
                     openEntered?.complete(Unit)
                     openGate?.await()
+                    openFailure?.let { throw it }
                     databaseExists = true
                     VaultSessionTest.FakeHandle()
                 },
@@ -124,6 +127,28 @@ class VaultAccessTest {
             assertEquals(BiometricUnlockResult.Unlocked, access.completeBiometricUnlock(ready))
             assertEquals(GateState.UNLOCKED, access.gateState.value)
             assertEquals(0L, access.remainingPinLockoutMs())
+        }
+
+    @Test
+    fun unreadableDatabaseWithTheRightPinBlocksWithItsOwnState() =
+        runTest {
+            val access = access()
+            access.createAndFinish()
+            access.lock()
+
+            // A transient failure keeps the lock screen.
+            openFailure = DatabaseUnavailableException(unreadable = false)
+            assertEquals(PinUnlockResult.Failed, access.unlockWithPin(pin("802613")))
+            assertEquals(GateState.LOCKED, access.gateState.value)
+
+            // ADR 0020, D5: a damaged file with the right key is blocking and stays so.
+            openFailure = DatabaseUnavailableException(unreadable = true)
+            assertEquals(PinUnlockResult.Unrecoverable, access.unlockWithPin(pin("802613")))
+            assertEquals(GateState.DATABASE_UNREADABLE, access.gateState.value)
+            assertFalse(session.isUnlocked.value)
+            access.refresh()
+            assertEquals(GateState.DATABASE_UNREADABLE, access.gateState.value)
+            assertTrue("nothing is deleted", databaseExists)
         }
 
     @Test

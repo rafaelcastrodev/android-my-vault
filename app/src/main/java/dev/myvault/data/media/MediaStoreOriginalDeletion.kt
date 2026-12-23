@@ -20,8 +20,8 @@ import dev.myvault.domain.model.MediaKind
  *   [MediaStore.getMediaUri];
  * - anything else → not deletable.
  *
- * The request is a permanent `createDeleteRequest`, not the trash. Nothing
- * is logged.
+ * The request is a permanent `createDeleteRequest`, not the trash; a batch
+ * asks once for all its originals (ADR 0020, D2). Nothing is logged.
  */
 class MediaStoreOriginalDeletion(
     private val context: Context,
@@ -41,8 +41,8 @@ class MediaStoreOriginalDeletion(
         return SourceOriginClassifier.mediaStoreItem(origin, kind)?.uri
     }
 
-    override fun createRequest(targetUri: String): IntentSender =
-        MediaStore.createDeleteRequest(resolver, listOf(targetUri.toUri())).intentSender
+    override fun createRequest(targetUris: List<String>): IntentSender =
+        MediaStore.createDeleteRequest(resolver, targetUris.map { it.toUri() }).intentSender
 
     /** SAF → MediaStore; the result must itself be a MediaStore image/video row. */
     private fun mediaUriOf(documentUri: String): SourceOrigin {

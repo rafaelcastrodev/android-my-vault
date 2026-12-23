@@ -1,5 +1,6 @@
 package dev.myvault.core.session
 
+import androidx.annotation.VisibleForTesting
 import dev.myvault.core.security.UnlockedVaultKeys
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -125,6 +126,16 @@ class VaultSession<H : AutoCloseable>(
 
     /** Runs [block] with the unlocked keys, or returns `null` when locked. */
     fun <T> withKeys(block: (UnlockedVaultKeys) -> T): T? = synchronized(guard) { current?.keys?.let(block) }
+
+    /**
+     * Waits until every handle released by [lock] is closed. Instrumented
+     * tests use it before a second session opens the same file in the same
+     * process; [open] already waits for this session's own closes.
+     */
+    @VisibleForTesting
+    suspend fun awaitPendingClose() {
+        synchronized(guard) { pendingClose }?.join()
+    }
 
     /** The open database handle, or `null` when locked. */
     fun databaseOrNull(): H? = synchronized(guard) { current?.handle }

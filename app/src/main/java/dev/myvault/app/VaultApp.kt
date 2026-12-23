@@ -14,6 +14,7 @@ import dev.myvault.app.navigation.VaultNavHost
 import dev.myvault.core.designsystem.theme.VaultTheme
 import dev.myvault.core.session.GateState
 import dev.myvault.feature.lock.LockRoute
+import dev.myvault.feature.lock.UnrecoverableReason
 import dev.myvault.feature.lock.UnrecoverableScreen
 import dev.myvault.feature.setup.SetupRoute
 
@@ -60,6 +61,10 @@ fun VaultApp(
 
                 GateState.UNRECOVERABLE -> {
                     UnrecoverableScreen()
+                }
+
+                GateState.DATABASE_UNREADABLE -> {
+                    UnrecoverableScreen(reason = UnrecoverableReason.DATABASE_UNREADABLE)
                 }
             }
         }

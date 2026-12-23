@@ -12,7 +12,7 @@ nas exigências atuais da Play Store, versões estáveis e módulo único.
 
 | Item | Valor | Motivo |
 |---|---|---|
-| `applicationId` / `namespace` | `dev.myvault` | Neutro. Trocar depois exige reinstalar e **perde todos os dados do Vault**; mudar só antes do M6 |
+| `applicationId` / `namespace` | `dev.myvault` | Neutro. Trocar depois exige reinstalar e **perde todos os dados do Vault**; mudar só antes do M6. **M15 (ADR 0020):** o usuário trocou o `applicationId` para `br.com.heavygo.maivault` (debug: `.debug`) antes do primeiro release; o `namespace` continua `dev.myvault`. Versão 1.0.0, `versionCode` 2, release assinado com chave pessoal (`docs/release.md`) |
 | `minSdk` | 33 | Photo Picker nativo, `MediaStore.createDeleteRequest` (30+), `dataExtractionRules` (31+), `PackageInfoFlags` (33+). Reduz ramos de compatibilidade sem depender só da API do aparelho |
 | `targetSdk` | 37 | Mesma API do aparelho de teste; igual ou acima de qualquer exigência atual da Play Store (exigência não verificada nesta sessão) |
 | `compileSdk` | 37.2 | Compose BOM 2026.12.00 exige ≥ 37.1 |

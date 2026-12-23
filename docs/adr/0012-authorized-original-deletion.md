@@ -245,4 +245,6 @@ original": original mantido. Os três comportamentos conferem com o esperado.
 - Nenhuma exceção ao bloqueio em `onStop` (ADR 0009, D2): o diálogo do
   sistema só pausa a activity.
 - Como no M6, cada importação trata uma mídia; o resumo de lote da spec 9.6
-  não existe ainda.
+  não existe ainda. **M15 (ADR 0020, D2):** no lote, um único
+  `createDeleteRequest` reúne os originais excluíveis, com conferência
+  individual depois e motivo por item no resumo.

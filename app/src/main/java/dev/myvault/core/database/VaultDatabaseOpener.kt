@@ -9,8 +9,45 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 
-/** The database did not open with the unlocked key (wrong key, damaged file, I/O error). Fixed message. */
-class DatabaseUnavailableException : Exception("Vault database cannot be opened")
+/**
+ * The database did not open with the unlocked key (wrong key, damaged file, I/O error). Fixed message.
+ *
+ * @property unreadable SQLite reported the file as not a database or as malformed: with the key
+ *   from a slot that opened, the file is damaged (ADR 0020, D5), not a transient error.
+ */
+class DatabaseUnavailableException(
+    val unreadable: Boolean = false,
+) : Exception("Vault database cannot be opened")
+
+/**
+ * Whether [error] (or a cause) is SQLite's "not a database" or "malformed" error. SQLCipher reports
+ * a page that fails its HMAC, including the first one, as `SQLITE_NOTADB`; only the code and the
+ * fixed SQLite text are inspected, never a path.
+ */
+internal fun isUnreadableDatabase(error: Throwable): Boolean {
+    var current: Throwable? = error
+    var depth = 0
+    while (current != null && depth < MAX_CAUSE_DEPTH) {
+        if (current is android.database.sqlite.SQLiteDatabaseCorruptException) return true
+        val message = current.message.orEmpty().lowercase()
+        if (UNREADABLE_MARKERS.any { it in message }) return true
+        current = current.cause
+        depth++
+    }
+    return false
+}
+
+private const val MAX_CAUSE_DEPTH = 8
+
+private val UNREADABLE_MARKERS =
+    listOf(
+        "file is not a database",
+        "database disk image is malformed",
+        "sqlite_notadb",
+        "sqlite_corrupt",
+        "(code 26",
+        "(code 11",
+    )
 
 /**
  * Opens the vault database after an unlock (ADR 0009, D3) and validates the
@@ -33,8 +70,8 @@ class VaultDatabaseOpener(
             val handle =
                 try {
                     VaultDatabaseFactory.open(context, databaseFile, rawKey)
-                } catch (_: RuntimeException) {
-                    throw DatabaseUnavailableException()
+                } catch (e: RuntimeException) {
+                    throw DatabaseUnavailableException(isUnreadableDatabase(e))
                 } finally {
                     rawKey.fill(0)
                 }
@@ -48,9 +85,9 @@ class VaultDatabaseOpener(
             } catch (e: CancellationException) {
                 closeQuietly(handle)
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 closeQuietly(handle)
-                throw DatabaseUnavailableException()
+                throw DatabaseUnavailableException(isUnreadableDatabase(e))
             }
         }
 

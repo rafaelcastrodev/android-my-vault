@@ -25,3 +25,4 @@ Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da s
 | [0017](0017-folders-and-library-management.md) | Pastas e gerenciamento da biblioteca | Aceita | — |
 | [0018](0018-vault-item-deletion.md) | Exclusão de itens do Vault e manutenção | Aceita | — |
 | [0019](0019-settings-hardening-and-privacy.md) | Configurações, hardening e privacidade | Aceita | Substitui a D2 do ADR 0009 |
+| [0020](0020-integration-performance-and-release.md) | Lote, robustez, desempenho e release pessoal | Aceita | — |

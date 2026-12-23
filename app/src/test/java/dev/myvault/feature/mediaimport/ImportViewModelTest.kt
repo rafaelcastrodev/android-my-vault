@@ -31,7 +31,7 @@ class ImportViewModelTest {
     private class FakeImporter : MediaImportGateway<String> {
         override val state = MutableStateFlow<ImportState>(ImportState.Idle)
         var token: Long? = 7
-        val started = mutableListOf<Pair<String, Long>>()
+        val started = mutableListOf<Pair<List<String>, Long>>()
         var cancels = 0
         var request: String? = "sender"
         val answers = mutableListOf<DeletionAnswer>()
@@ -40,10 +40,10 @@ class ImportViewModelTest {
         override fun selectionToken(): Long? = token
 
         override fun start(
-            uri: String,
+            uris: List<String>,
             token: Long,
         ): StartResult {
-            started += uri to token
+            started += uris to token
             return StartResult.STARTED
         }
 
@@ -76,10 +76,10 @@ class ImportViewModelTest {
             val vm = viewModel()
             assertTrue(vm.onPickRequested())
             importer.token = 8
-            vm.onPicked("content://picker/1")
-            assertEquals(listOf("content://picker/1" to 7L), importer.started)
+            vm.onPicked(listOf("content://picker/1", "content://picker/2"))
+            assertEquals(listOf(listOf("content://picker/1", "content://picker/2") to 7L), importer.started)
             // A second result without a new launch is ignored.
-            vm.onPicked("content://picker/2")
+            vm.onPicked(listOf("content://picker/3"))
             assertEquals(1, importer.started.size)
         }
 
@@ -89,10 +89,10 @@ class ImportViewModelTest {
             val vm = viewModel()
             importer.token = null
             assertFalse(vm.onPickRequested())
-            vm.onPicked("content://picker/1")
+            vm.onPicked(listOf("content://picker/1"))
             importer.token = 3
             assertTrue(vm.onPickRequested())
-            vm.onPicked(null)
+            vm.onPicked(emptyList())
             assertTrue(importer.started.isEmpty())
         }
 
@@ -118,6 +118,49 @@ class ImportViewModelTest {
             assertFalse(vm.onPickRequested())
             vm.cancel()
             assertEquals(1, importer.cancels)
+        }
+
+    @Test
+    fun batchProgressHasTheItemPositionAndATotalFraction() =
+        runTest(main.dispatcher) {
+            val vm = viewModel()
+            importer.state.value =
+                ImportState.Running(ImportPhase.ENCRYPTING, 50, 100, cancellable = false, itemIndex = 2, itemCount = 4)
+            advanceUntilIdle()
+            val progress = vm.uiState.value.progress!!
+            assertTrue(progress.isBatch)
+            assertEquals(2, progress.itemIndex)
+            assertEquals(0.625f, progress.totalFraction)
+            assertTrue("items remain, so the batch can be cancelled", progress.cancellable)
+
+            importer.state.value =
+                ImportState.Running(
+                    ImportPhase.VERIFYING,
+                    0,
+                    null,
+                    cancellable = false,
+                    itemIndex = 3,
+                    itemCount = 4,
+                )
+            advanceUntilIdle()
+            assertFalse(
+                "last item registering: nothing to cancel",
+                vm.uiState.value.progress!!
+                    .cancellable,
+            )
+
+            importer.state.value =
+                ImportState.Finished(
+                    listOf(
+                        ImportResult.Imported("item-1", MediaKind.IMAGE, null, OFFERED),
+                        ImportResult.Cancelled,
+                    ),
+                )
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.isBatchResult)
+            assertNull("a batch is a summary, not a single result", vm.uiState.value.result)
+            assertNull(vm.uiState.value.thumbnail)
+            assertEquals(2, vm.uiState.value.results.size)
         }
 
     @Test

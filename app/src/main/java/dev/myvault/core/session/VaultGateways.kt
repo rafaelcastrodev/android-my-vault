@@ -16,6 +16,12 @@ enum class GateState {
 
     /** Slot corrupted, unsupported or without `K_pin`, or database without slot (D6). */
     UNRECOVERABLE,
+
+    /**
+     * The PIN or fingerprint opened the slot, but the database file is damaged (not a database
+     * or malformed; ADR 0020, D5). Blocking, with its own message and no destructive action.
+     */
+    DATABASE_UNREADABLE,
 }
 
 sealed interface PinUnlockResult {

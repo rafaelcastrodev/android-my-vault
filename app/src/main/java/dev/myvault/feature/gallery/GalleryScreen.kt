@@ -39,6 +39,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -126,11 +128,13 @@ fun GalleryRoute(
     val snackbar = remember { SnackbarHostState() }
     val importState by importViewModel.uiState.collectAsState()
     val deleteRequest by importViewModel.deleteRequest.collectAsState()
-    // Photo Picker, one item (ADR 0011): no storage permission; the result is a URI with a temporary grant.
+    // Photo Picker, one or more items up to the system limit (ADR 0011; ADR 0020, D1): no storage
+    // permission; each result is a URI with a temporary grant, in selection order.
     val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            importViewModel.onPicked(uri?.toString())
+        rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+            importViewModel.onPicked(uris.map { it.toString() })
         }
+    KeepScreenOnWhile(importState.isRunning)
     // System delete dialog (ADR 0012, D2/D3). It is translucent: the activity only pauses, so the vault
     // stays unlocked while it is shown. A failed launch comes back as RESULT_CANCELED with an extra.
     val deleteDialog =
@@ -185,6 +189,20 @@ fun GalleryRoute(
         onDeleteOriginal = importViewModel::deleteOriginal,
         onKeepOriginal = importViewModel::keepOriginal,
     )
+}
+
+/**
+ * `keepScreenOn` on the window's view while an import runs (ADR 0020, D1): turning the screen off
+ * locks the vault and cancels the batch. Never a wake lock; cleared when the import ends or the
+ * screen leaves.
+ */
+@Composable
+private fun KeepScreenOnWhile(active: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, active) {
+        view.keepScreenOn = active
+        onDispose { view.keepScreenOn = false }
+    }
 }
 
 /**

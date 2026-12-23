@@ -63,6 +63,8 @@
     <!-- Unrecoverable state -->
     <string name="unrecoverable_title">Não foi possível abrir o Vault</string>
     <string name="unrecoverable_message">Os dados protegidos não podem ser lidos neste aparelho e não há como recuperá-los.</string>
+    <string name="unrecoverable_database_title">O banco do Vault está danificado</string>
+    <string name="unrecoverable_database_message">O PIN foi aceito, mas o banco de dados do Vault não pode ser lido. Nada foi apagado. Sem backup, não há como recuperar a biblioteca pelo app.</string>
 
     <!-- Gallery -->
     <string name="gallery_title">Todas as mídias</string>
@@ -115,6 +117,36 @@
     <string name="import_original_not_offered">O original continua no aparelho.</string>
     <string name="import_original_locked">O Vault foi bloqueado antes da exclusão. O original continua no aparelho.</string>
     <string name="import_original_locked_deleting">O Vault foi bloqueado durante a exclusão do original. Confira na galeria do aparelho se ele foi excluído.</string>
+    <!-- Batch import (ADR 0020, D1/D2) -->
+    <string name="import_batch_item_progress">Mídia %1$d de %2$d</string>
+    <string name="import_batch_total_label">Total</string>
+    <string name="import_batch_stopping">Cancelando depois desta mídia…</string>
+    <string name="import_batch_title">Resumo da importação</string>
+    <string name="import_batch_untouched">Nas mídias não importadas, o original não foi alterado.</string>
+    <string name="import_batch_item_label">Mídia %1$d</string>
+    <string name="import_batch_delete_originals">Excluir originais</string>
+    <string name="import_batch_keep_originals">Manter originais</string>
+    <string name="import_batch_originals_deleted_note">O Vault não altera cópias em nuvem, em lixeiras de outros apps, em backups ou em mensageiros.</string>
+    <string name="import_item_failed_source">Não foi possível ler a mídia.</string>
+    <string name="import_item_failed_type">Tipo de arquivo incompatível.</string>
+    <string name="import_item_failed_space">Sem espaço livre suficiente.</string>
+    <string name="import_item_failed_validation">A cópia não passou na verificação.</string>
+    <string name="import_item_failed_generic">Não foi possível importar.</string>
+    <string name="import_item_cancelled">Não importada: cancelada.</string>
+    <string name="import_item_interrupted">Não importada: o Vault foi bloqueado.</string>
+    <string name="import_item_original_offered">O original pode ser excluído.</string>
+    <string name="import_item_original_deleting">Aguardando o Android…</string>
+    <string name="import_item_original_deleted">Original excluído.</string>
+    <string name="import_item_original_kept">Original mantido.</string>
+    <string name="import_item_original_declined">Exclusão não autorizada; original mantido.</string>
+    <string name="import_item_original_failed">Não foi possível excluir o original.</string>
+    <string name="import_item_original_unverified">Exclusão não confirmada; confira na galeria do aparelho.</string>
+    <string name="import_item_original_unsupported">Esta origem não permite excluir o original.</string>
+    <string name="import_item_original_source_gone">Original inacessível; exclusão não oferecida.</string>
+    <string name="import_item_original_copy_unverified">A cópia existente não passou na conferência; original mantido.</string>
+    <string name="import_item_original_not_offered">Original mantido.</string>
+    <string name="import_item_original_locked">Vault bloqueado; original mantido.</string>
+    <string name="import_item_original_locked_deleting">Vault bloqueado durante a exclusão; confira na galeria do aparelho.</string>
 
     <!-- Folders (M12, ADR 0017) -->
     <string name="folders_title">Pastas</string>
@@ -288,5 +320,35 @@
     <item quantity="one">%1$d mídia excluída; alguns arquivos serão removidos depois.</item>
     <item quantity="many">%1$d mídias excluídas; alguns arquivos serão removidos depois.</item>
     <item quantity="other">%1$d mídias excluídas; alguns arquivos serão removidos depois.</item>
+  </plurals>
+  <plurals name="import_batch_imported">
+    <item quantity="one">%1$d mídia importada</item>
+    <item quantity="other">%1$d mídias importadas</item>
+    <item quantity="many">%1$d mídias importadas</item>
+  </plurals>
+  <plurals name="import_batch_duplicates">
+    <item quantity="one">%1$d já estava no Vault</item>
+    <item quantity="other">%1$d já estavam no Vault</item>
+    <item quantity="many">%1$d já estavam no Vault</item>
+  </plurals>
+  <plurals name="import_batch_not_imported">
+    <item quantity="one">%1$d não importada</item>
+    <item quantity="other">%1$d não importadas</item>
+    <item quantity="many">%1$d não importadas</item>
+  </plurals>
+  <plurals name="import_batch_originals_offer">
+    <item quantity="one">Você pode excluir %1$d original do aparelho ou mantê-lo. O Android pede uma única confirmação.</item>
+    <item quantity="other">Você pode excluir %1$d originais do aparelho ou mantê-los. O Android pede uma única confirmação para todos.</item>
+    <item quantity="many">Você pode excluir %1$d originais do aparelho ou mantê-los. O Android pede uma única confirmação para todos.</item>
+  </plurals>
+  <plurals name="import_batch_originals_deleted">
+    <item quantity="one">%1$d original excluído do armazenamento compartilhado do aparelho.</item>
+    <item quantity="other">%1$d originais excluídos do armazenamento compartilhado do aparelho.</item>
+    <item quantity="many">%1$d originais excluídos do armazenamento compartilhado do aparelho.</item>
+  </plurals>
+  <plurals name="import_batch_originals_remaining">
+    <item quantity="one">%1$d original continua no aparelho (motivo em cada mídia).</item>
+    <item quantity="other">%1$d originais continuam no aparelho (motivo em cada mídia).</item>
+    <item quantity="many">%1$d originais continuam no aparelho (motivo em cada mídia).</item>
   </plurals>
 </resources>

@@ -41,7 +41,8 @@ class ImportReconciler(
         val completed: Int = 0,
     )
 
-    suspend fun reconcile(activeOperationId: String?): Report {
+    /** @param activeOperationIds operations of this session's batch or open offer, left alone. */
+    suspend fun reconcile(activeOperationIds: Set<String>): Report {
         var failed = 0
         var remains = 0
         var completed = 0
@@ -50,7 +51,7 @@ class ImportReconciler(
             currentCoroutineContext().ensureActive()
             val page = operations.listUnfinished(after, BATCH_SIZE)
             for (operation in page) {
-                if (operation.id == activeOperationId) continue
+                if (operation.id in activeOperationIds) continue
                 val (target, code) =
                     when (operation.status) {
                         ImportStatus.SELECTED,

@@ -1018,6 +1018,21 @@ desempenho aceitável com biblioteca grande. - Vídeos reproduzem por
 streaming. - APK de release instala e inicia. - Procedimento de
 build/instalação documentado.
 
+> **Implementado (M15, ADR 0020).** Importação em lote sequencial pelo
+> Photo Picker (`PickMultipleVisualMedia`), uma `ImportOperation` por item
+> na vez dele, resumo por posição e uma única `createDeleteRequest` para os
+> originais do lote, com conferência individual. Banco ilegível com o PIN
+> certo leva a uma tela bloqueante própria, sem apagar nada.
+>
+> `applicationId` `br.com.heavygo.maivault` (debug com sufixo `.debug`),
+> versão 1.0.0 (`versionCode` 2), release assinado com chave PKCS#12 fora
+> do repositório; procedimento em `docs/release.md`.
+>
+> Testes opt-in no aparelho: processo encerrado em três pontos da
+> importação, armazenamento cheio real, arquivo acima de 2 GiB, vídeo
+> longo, 5 000 itens com `gfxinfo` e upgrade com dados a partir do M13.
+> Resultados no ADR 0020.
+
 ------------------------------------------------------------------------
 
 ## 11. Estratégia de testes obrigatória

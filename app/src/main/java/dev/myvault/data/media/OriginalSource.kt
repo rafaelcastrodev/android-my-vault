@@ -154,9 +154,12 @@ interface OriginalDeletion<R : Any> {
         kind: MediaKind,
     ): String?
 
-    /** The system confirmation for [targetUri] (`MediaStore.createDeleteRequest`, D3). */
+    /**
+     * One system confirmation for every URI in [targetUris]
+     * (`MediaStore.createDeleteRequest`, D3; one request per batch, ADR 0020 D2).
+     */
     @WorkerThread
-    fun createRequest(targetUri: String): R
+    fun createRequest(targetUris: List<String>): R
 }
 
 private const val MEDIA_AUTHORITY = "media"

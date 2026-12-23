@@ -311,4 +311,5 @@ A permissão normal `HIDE_OVERLAY_WINDOWS` entra:
 - O ADR 0006 registra a revisão do Bundle e a rota `Licenses`.
 - Para testar o release no aparelho, o APK é assinado com a chave debug
   fora do repositório. A assinatura de distribuição fica fora do escopo
-  (uso pessoal).
+  (uso pessoal). **M15 (ADR 0020, D4):** o release passa a ser assinado
+  com a chave pessoal PKCS#12; procedimento em `docs/release.md`.

@@ -5,6 +5,7 @@ import dev.myvault.core.security.UnlockedVaultKeys
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -164,11 +165,36 @@ class VaultSessionTest {
                         }
                     },
                     closeScope = backgroundScope,
-                    closeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
+                    closeDispatcher = StandardTestDispatcher(testScheduler),
                 )
             session.open(session.currentGeneration(), keys())
             session.lock()
             session.open(session.currentGeneration(), keys())
             assertEquals(listOf("open1", "close1", "open2"), events)
+        }
+
+    @Test
+    fun awaitPendingCloseReturnsOnlyAfterTheReleasedHandleIsClosed() =
+        runTest {
+            val closing = CompletableDeferred<Unit>()
+            val handle =
+                object : AutoCloseable {
+                    var closed = false
+
+                    override fun close() {
+                        closed = true
+                    }
+                }
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val session = VaultSession({ handle }, closeScope = backgroundScope, closeDispatcher = dispatcher)
+            session.awaitPendingClose()
+            session.open(session.currentGeneration(), keys())
+            session.lock()
+            assertFalse(handle.closed)
+            val waiter = async { session.awaitPendingClose().also { closing.complete(Unit) } }
+            runCurrent()
+            assertTrue(handle.closed)
+            waiter.await()
+            assertTrue(closing.isCompleted)
         }
 }

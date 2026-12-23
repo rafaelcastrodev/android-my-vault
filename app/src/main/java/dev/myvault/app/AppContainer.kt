@@ -58,9 +58,11 @@ import dev.myvault.feature.deletion.DeletionNotices
 import dev.myvault.feature.gallery.GalleryOrderStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -104,7 +106,7 @@ class AppContainer(
                 try {
                     preferences.load(RoomSettingsRepository(handle.database))
                 } catch (e: Throwable) {
-                    handle.close()
+                    withContext(NonCancellable + Dispatchers.IO) { handle.close() }
                     throw e
                 }
                 handle

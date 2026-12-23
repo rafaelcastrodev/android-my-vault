@@ -4,15 +4,16 @@ Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Especificação: [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md).
 Decisões de arquitetura: [`docs/adr/`](docs/adr/README.md).
 
-**Estado:** M14 concluído (configurações, hardening e privacidade;
-ADR 0019). M13 concluído (exclusão de itens do Vault e manutenção;
-ADR 0018).
+**Estado:** M15 concluído (testes integrados, desempenho e release
+pessoal 1.0.0; ADR 0020). M14 concluído (configurações, hardening e
+privacidade; ADR 0019).
 O app cria o Vault no primeiro acesso, desbloqueia por PIN ou digital, abre o
 banco cifrado em runtime, bloqueia ao ir para segundo plano (na hora, por
 padrão, ou depois de 30 s, 1 min ou 5 min; tela apagada sempre bloqueia), limpa
-temporários e órfãos após o primeiro desbloqueio, importa uma foto ou um
-vídeo pelo Photo Picker para o armazenamento cifrado, oferece excluir o
-original pelo diálogo do sistema depois da validação e lista fotos e vídeos
+temporários e órfãos após o primeiro desbloqueio, importa uma ou várias fotos
+e vídeos pelo Photo Picker para o armazenamento cifrado, um por vez, oferece
+excluir os originais numa única confirmação do sistema depois da validação
+(M15, ADR 0020) e lista fotos e vídeos
 juntos numa grade paginada por data, com cabeçalho por mês, selo de vídeo e
 miniaturas decifradas em memória pelo carregador de imagens do app
 (regeneradas a partir da cópia cifrada quando faltam ou estão corrompidas).
@@ -43,7 +44,7 @@ O Gradle é baixado pelo wrapper (`./gradlew`); checksum fixado em
 | Objetivo | Comando |
 |---|---|
 | Build debug | `./gradlew assembleDebug` |
-| Build release (sem assinatura até o M15) | `./gradlew assembleRelease` |
+| Build release (assinado só com `MYVAULT_KEYSTORE_PASSWORD`; ver [`docs/release.md`](docs/release.md)) | `./gradlew assembleRelease` |
 | Verificação completa (lint, testes JVM, privacidade do manifesto) | `./gradlew spotlessCheck check` |
 | Formatar código | `./gradlew spotlessApply` |
 | Instalar no aparelho | `./gradlew installDebug` |
@@ -52,6 +53,7 @@ O Gradle é baixado pelo wrapper (`./gradlew`); checksum fixado em
 | Medição de `cipher_memory_security` (opt-in, um modo por processo) | ver abaixo |
 | Benchmarks de segmento Tink e PBKDF2 (opt-in) | ver abaixo |
 | Medição do buffer do player (opt-in) | ver abaixo |
+| Robustez e desempenho do M15 (opt-in) | ver "Testes opt-in do M15" |
 
 Relatórios: `app/build/reports/` (lint, `manifest-privacy/`) e
 `app/build/outputs/androidTest-results/`.
@@ -87,7 +89,7 @@ As medições opt-in são puladas na suíte normal. D3 do M2 (ADR 0007):
 adb shell am instrument -w \
   -e class dev.myvault.core.database.MemorySecurityBenchmarkTest \
   -e vaultBenchmark off \
-  dev.myvault.test/androidx.test.runner.AndroidJUnitRunner   # repetir com "on"
+  br.com.heavygo.maivault.debug.test/androidx.test.runner.AndroidJUnitRunner   # repetir com "on"
 adb logcat -d -s VaultDbBenchmark:I
 ```
 
@@ -100,14 +102,14 @@ adb shell am instrument -w \
   -e class dev.myvault.core.crypto.SegmentSizeBenchmarkTest \
   -e vaultBenchmark segment \
   [-e vaultBenchmarkMiB 64 -e vaultBenchmarkRounds 3 -e vaultBenchmarkPauseS 30] \
-  dev.myvault.test/androidx.test.runner.AndroidJUnitRunner
+  br.com.heavygo.maivault.debug.test/androidx.test.runner.AndroidJUnitRunner
 adb logcat -d -s VaultCryptoBenchmark:I
 
 adb shell am instrument -w \
   -e class dev.myvault.core.security.PinKdfBenchmarkTest \
   -e vaultBenchmark pbkdf2 \
   [-e vaultBenchmarkIterations 600000,800000 -e vaultBenchmarkRounds 3 -e vaultBenchmarkPauseS 20] \
-  dev.myvault.test/androidx.test.runner.AndroidJUnitRunner
+  br.com.heavygo.maivault.debug.test/androidx.test.runner.AndroidJUnitRunner
 adb logcat -d -s VaultKdfBenchmark:I
 ```
 
@@ -121,7 +123,7 @@ adb shell am instrument -w \
   -e vaultBenchmark video \
   [-e vaultBenchmarkWidth 3840 -e vaultBenchmarkHeight 2160 -e vaultBenchmarkMbps 100 \
    -e vaultBenchmarkSeconds 30 -e vaultBenchmarkTargetMiB 32] \
-  dev.myvault.test/androidx.test.runner.AndroidJUnitRunner
+  br.com.heavygo.maivault.debug.test/androidx.test.runner.AndroidJUnitRunner
 adb logcat -d -s VaultVideoBenchmark:I
 ```
 
@@ -197,12 +199,19 @@ Os testes instrumentados de armazenamento usam `noBackupFilesDir/test-storage-*`
 (apagado ao fim), exceto o de privacidade, que usa o Vault real do app de
 teste como a `VaultTestRule`.
 
-## Importação (uma mídia)
+## Importação
 
-Detalhes: ADR 0011.
+Detalhes: ADR 0011 (uma mídia) e ADR 0020 (lote).
 
-- FAB "Importar" na galeria → Photo Picker (`PickVisualMedia`, imagem ou
-  vídeo, sem permissão de armazenamento).
+- FAB "Importar" na galeria → Photo Picker (`PickMultipleVisualMedia`, fotos
+  e vídeos até o limite do sistema, sem permissão de armazenamento).
+- Lote (ADR 0020, D1): os itens passam um por vez pelo fluxo abaixo, cada um
+  com sua `ImportOperation` criada na vez dele. Diálogo com "Mídia N de M",
+  progresso do arquivo e total; tela acesa (`keepScreenOn`) só enquanto roda.
+  "Cancelar" mantém os já importados e limpa o parcial (se o item atual já
+  está sendo registrado, o lote para depois dele). Bloquear cancela o lote.
+  Resumo por item, identificado pela posição (nunca pelo nome). O lote vive
+  só em memória; nenhuma migração.
 - `MediaImporter` (escopo de aplicação): `SELECTED → COPYING → ENCRYPTING →
   VERIFYING → READY_TO_DELETE_ORIGINAL → ORIGINAL_REMAINS`. Metadados só de
   colunas não identificadoras (tamanho, MIME, data, duração, dimensões); MIME
@@ -395,8 +404,12 @@ Detalhes e resultados: ADR 0018.
 
 ## Exclusão do original
 
-Detalhes: ADR 0012.
+Detalhes: ADR 0012 e ADR 0020 (lote).
 
+- Lote (ADR 0020, D2): no fim, "Excluir originais" pede **uma única**
+  `createDeleteRequest` com todos os excluíveis; cada origem é aberta antes
+  do pedido (as que sumiram ficam fora, `SOURCE_GONE`) e conferida uma a uma
+  depois. O resumo mostra o motivo de cada original que ficou.
 - Oferecida no diálogo de resultado ("Excluir original" / "Manter original")
   só quando a origem vira um item do MediaStore: URI do MediaStore, URI do
   provedor local do Photo Picker do próprio usuário ou documento SAF de
@@ -442,6 +455,10 @@ Detalhes: ADR 0009.
   aberto só existem enquanto desbloqueado.
 - Slot corrompido, `K_pin` ausente ou banco sem slot: tela bloqueante, sem
   ação de apagar.
+- Banco ilegível com o PIN certo (SQLite "not a database"/"malformed"; ADR
+  0020, D5): a mesma tela bloqueante, com mensagem própria ("O banco do Vault
+  está danificado"); nada é apagado. Erros transitórios continuam como falha
+  na tela de bloqueio.
 
 Os testes instrumentados que abrem `MainActivity` usam o Vault real do app
 de teste (`noBackupFilesDir/vault` e os aliases de produção do Keystore),
@@ -462,23 +479,14 @@ Detalhes: ADR 0019.
   `app_settings` do banco cifrado (esquema v3); com o Vault bloqueado, valem
   os padrões até o próximo desbloqueio.
 
-## Release de teste no aparelho
+## Release pessoal
 
-O release não tem assinatura própria (M15). Para um teste rápido, assinar
-com a chave debug fora do repositório, como o debug instalado (mesma
-assinatura; instala por cima mantendo os dados):
-
-```bash
-BT=$ANDROID_HOME/build-tools/36.1.0
-OUT=/tmp/vault-release   # fora do repositório
-./gradlew assembleRelease
-mkdir -p $OUT
-$BT/zipalign -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk $OUT/aligned.apk
-$BT/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android \
-  --ks-key-alias androiddebugkey --key-pass pass:android \
-  --out $OUT/app-release.apk $OUT/aligned.apk
-$ANDROID_HOME/platform-tools/adb -s ZF525JVG7R install -r $OUT/app-release.apk
-```
+`br.com.heavygo.maivault`, versão 1.0.0 (`versionCode` 2), assinado com a
+chave pessoal PKCS#12 fora do repositório. Build, assinatura, guarda da
+chave, verificações (`apksigner`, `aapt2`, `dexdump`) e instalação:
+[`docs/release.md`](docs/release.md). O debug é `br.com.heavygo.maivault.debug`
+("Vault (debug)") e convive com o release; a suíte instrumentada apaga só o
+Vault do debug.
 
 ## Testes de tela apagada
 
@@ -489,11 +497,52 @@ bloqueado depois de cada método; desbloqueie-o antes do próximo:
 ```bash
 adb shell am instrument -w \
   -e class dev.myvault.ScreenOffLockTest#sleepKeyInTheForegroundLocks \
-  -e vaultScreenOff on dev.myvault.test/androidx.test.runner.AndroidJUnitRunner
+  -e vaultScreenOff on br.com.heavygo.maivault.debug.test/androidx.test.runner.AndroidJUnitRunner
 adb shell am instrument -w \
   -e class dev.myvault.ScreenOffLockTest#sleepKeyInTheBackgroundLocksDuringTheGracePeriod \
-  -e vaultScreenOff on dev.myvault.test/androidx.test.runner.AndroidJUnitRunner
+  -e vaultScreenOff on br.com.heavygo.maivault.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
+
+## Testes opt-in do M15
+
+Pulados na suíte normal (ADR 0020). Instalar antes com
+`./gradlew installDebug installDebugAndroidTest`; `R` abaixo é
+`br.com.heavygo.maivault.debug.test/androidx.test.runner.AndroidJUnitRunner`.
+Só contagens, tamanhos e tempos vão para o logcat.
+
+```sh
+ADB="$ANDROID_HOME/platform-tools/adb -s ZF525JVG7R"
+R=br.com.heavygo.maivault.debug.test/androidx.test.runner.AndroidJUnitRunner
+
+# Processo encerrado durante a importação, em duas fases (checkpoint: encrypting, offer ou deleting).
+$ADB shell am instrument -w -e class dev.myvault.robustness.ProcessDeathImportTest \
+  -e vaultKill phase1 -e vaultKillAt encrypting $R &
+until $ADB logcat -d -s VaultKillTest:I | grep -q READY; do sleep 1; done
+$ADB shell am force-stop br.com.heavygo.maivault.debug; wait
+$ADB logcat -c
+$ADB shell am instrument -w -e class dev.myvault.robustness.ProcessDeathImportTest -e vaultKill phase2 $R
+
+# Armazenamento cheio real: enche a partição com arquivos preenchidos (posix_fallocate) e apaga no fim.
+$ADB shell am instrument -w -e class dev.myvault.robustness.DiskFullImportTest -e vaultDiskFull on $R
+# Se a execução for abortada no meio, apagar o preenchimento à mão (a próxima execução também apaga):
+$ADB shell "run-as br.com.heavygo.maivault.debug rm -rf /data/data/br.com.heavygo.maivault.debug/no_backup/test-filler"
+
+# Arquivo acima de 2 GiB e vídeo longo gerado no aparelho ([-e vaultLargeMinutes 20]).
+$ADB shell am instrument -w -e class dev.myvault.robustness.LargeMediaImportTest -e vaultLarge on $R
+
+# Biblioteca de 5 000 itens reais e tempo do desbloqueio às primeiras miniaturas
+# ([-e vaultPerfKeep on] mantém a biblioteca para a próxima rodada e para o script abaixo).
+$ADB shell am instrument -w -e class dev.myvault.performance.GalleryPerformanceTest -e vaultPerf on -e vaultPerfKeep on $R
+$ADB logcat -d -s VaultGalleryPerf:I
+# Flings (dumpsys gfxinfo) e PSS em 5 ciclos no app iniciado normalmente; medir num build não
+# depurável com R8 (procedimento no cabeçalho do script e no ADR 0020).
+bash docs/gallery-perf.sh
+
+# Upgrade com dados a partir do M13 (esquema v2): ver o procedimento no ADR 0020.
+$ADB shell am instrument -w -e class dev.myvault.robustness.UpgradeFromM13Test -e vaultUpgrade verify $R
+```
+
+`DatabaseCorruptionTest` (banco danificado, D5) roda na suíte normal.
 
 ## Estrutura
 

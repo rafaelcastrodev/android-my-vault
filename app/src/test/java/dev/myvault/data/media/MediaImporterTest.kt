@@ -946,6 +946,324 @@ class MediaImporterTest {
         assertEquals(0, layout.temporaryDirectory.list()!!.size)
     }
 
+    // region Batches (ADR 0020, D1/D2)
+
+    private fun startBatch(uris: List<String>): StartResult =
+        importer.start(uris, checkNotNull(importer.selectionToken()))
+
+    private fun awaitResults(): List<ImportResult> =
+        runBlocking {
+            withTimeout(120_000) {
+                importer.state.first { it is ImportState.Finished } as ImportState.Finished
+            }.results
+        }
+
+    private fun awaitResults(predicate: (List<ImportResult>) -> Boolean): List<ImportResult> =
+        runBlocking {
+            withTimeout(30_000) {
+                importer.state.first { it is ImportState.Finished && predicate(it.results) } as ImportState.Finished
+            }.results
+        }
+
+    private fun operationsInOrder() =
+        data.operations.operations.values
+            .toList()
+
+    @Test
+    fun batchRunsInSelectionOrderAndCreatesEachOperationAtItsTurn() {
+        addSource("content://picker/1", jpeg(40_000, seed = 1))
+        val second = jpeg(200_000, seed = 2)
+        val gated = GatedInputStream(second, gateAt = 50_000)
+        source.entries["content://picker/2"] =
+            FakeMediaSource.Entry(SourceMetadata(second.size.toLong(), "image/jpeg")) { gated }
+        addSource("content://picker/3", jpeg(30_000, seed = 3))
+
+        assertEquals(
+            StartResult.STARTED,
+            startBatch(
+                listOf("content://picker/1", "content://picker/2", "content://picker/missing", "content://picker/3"),
+            ),
+        )
+        assertTrue(gated.reached.await(30, TimeUnit.SECONDS))
+        val running = awaitRunning(ImportPhase.ENCRYPTING)
+        assertEquals(1, running.itemIndex)
+        assertEquals(4, running.itemCount)
+        assertTrue(running.canCancel)
+        assertEquals("only the items reached so far have an operation", 2, data.operations.operations.size)
+        assertEquals(StartResult.BUSY, startBatch(listOf("content://picker/3")))
+        gated.release.countDown()
+
+        val results = awaitResults()
+        assertEquals(4, results.size)
+        assertTrue(results[0] is ImportResult.Imported)
+        assertTrue(results[1] is ImportResult.Imported)
+        assertEquals(ImportResult.Failed(ImportFailure.SOURCE_UNREADABLE), results[2])
+        assertTrue(results[3] is ImportResult.Imported)
+        assertEquals(3, items().size)
+        val ops = operationsInOrder()
+        assertEquals(4, ops.size)
+        assertEquals(
+            listOf(
+                ImportStatus.ORIGINAL_REMAINS,
+                ImportStatus.ORIGINAL_REMAINS,
+                ImportStatus.FAILED,
+                ImportStatus.ORIGINAL_REMAINS,
+            ),
+            ops.map { it.status },
+        )
+        assertTrue("source URIs cleared at terminal states", ops.all { it.sourceUri == null })
+        assertTrue(deletion.batches.isEmpty())
+        importer.dismissResult()
+        assertEquals(ImportState.Idle, importer.state.value)
+    }
+
+    @Test
+    fun cancelKeepsTheFinishedItemsAndCleansThePartialOne() {
+        addSource("content://picker/1", jpeg(40_000, seed = 1))
+        val second = jpeg(300_000, seed = 2)
+        val gated = GatedInputStream(second, gateAt = 100_000)
+        source.entries["content://picker/2"] =
+            FakeMediaSource.Entry(SourceMetadata(second.size.toLong(), "image/jpeg")) { gated }
+        addSource("content://picker/3", jpeg(30_000, seed = 3))
+
+        assertEquals(
+            StartResult.STARTED,
+            startBatch(listOf("content://picker/1", "content://picker/2", "content://picker/3")),
+        )
+        assertTrue(gated.reached.await(30, TimeUnit.SECONDS))
+        importer.cancel()
+        gated.release.countDown()
+
+        val results = awaitResults()
+        assertTrue(results[0] is ImportResult.Imported)
+        assertEquals(listOf(ImportResult.Cancelled, ImportResult.Cancelled), results.drop(1))
+        val item = items().single()
+        assertEquals(
+            "only the finished item's objects remain",
+            listOf("objects/${item.objectName}", "thumbs/${item.thumbnailName}").sorted(),
+            vaultFiles(),
+        )
+        val ops = operationsInOrder()
+        assertEquals("the third item never started", 2, ops.size)
+        assertEquals(ImportStatus.FAILED, ops[1].status)
+        assertEquals(ImportErrorCodes.CANCELLED, ops[1].errorCode)
+    }
+
+    @Test
+    fun cancelWhileRegisteringStopsTheBatchAfterTheCurrentItem() {
+        addSource("content://picker/1", jpeg(40_000, seed = 1))
+        addSource("content://picker/2", jpeg(40_000, seed = 2))
+        val reached = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        data.commitHook = {
+            data.commitHook = null
+            reached.countDown()
+            release.await(30, TimeUnit.SECONDS)
+        }
+
+        assertEquals(StartResult.STARTED, startBatch(listOf("content://picker/1", "content://picker/2")))
+        assertTrue(reached.await(30, TimeUnit.SECONDS))
+        val registering = importer.state.value as ImportState.Running
+        assertEquals(false, registering.cancellable)
+        assertTrue("items remain, so the batch can still be cancelled", registering.canCancel)
+        importer.cancel()
+        val stopping = importer.state.value as ImportState.Running
+        assertTrue(stopping.stopRequested)
+        assertEquals(false, stopping.canCancel)
+        release.countDown()
+
+        val results = awaitResults()
+        assertTrue("the registration completed", results[0] is ImportResult.Imported)
+        assertEquals(ImportResult.Cancelled, results[1])
+        assertEquals(1, items().size)
+        assertEquals(1, data.operations.operations.size)
+    }
+
+    @Test
+    fun lockCancelsTheBatchAndTheRestIsInterrupted() {
+        addSource("content://picker/1", jpeg(40_000, seed = 1))
+        val second = jpeg(300_000, seed = 2)
+        val gated = GatedInputStream(second, gateAt = 100_000)
+        source.entries["content://picker/2"] =
+            FakeMediaSource.Entry(SourceMetadata(second.size.toLong(), "image/jpeg")) { gated }
+        addSource("content://picker/3", jpeg(30_000, seed = 3))
+
+        assertEquals(
+            StartResult.STARTED,
+            startBatch(listOf("content://picker/1", "content://picker/2", "content://picker/3")),
+        )
+        assertTrue(gated.reached.await(30, TimeUnit.SECONDS))
+        session.lock()
+        gated.release.countDown()
+
+        val results = awaitResults()
+        assertTrue(results[0] is ImportResult.Imported)
+        assertEquals(listOf(ImportResult.Interrupted, ImportResult.Interrupted), results.drop(1))
+        unlock()
+        runBlocking { assertTrue(importer.reconcileOperations()) }
+        val ops = operationsInOrder()
+        assertEquals(2, ops.size)
+        assertEquals(ImportStatus.FAILED, ops[1].status)
+        assertEquals(ImportErrorCodes.INTERRUPTED, ops[1].errorCode)
+        assertEquals(1, items().size)
+    }
+
+    private fun deletableBatch(count: Int): List<String> =
+        (1..count).map { index ->
+            val uri = "content://picker/b$index"
+            addSource(uri, jpeg(30_000, seed = 10 + index))
+            deletion.targets[uri] = "content://media/external/images/media/${100 + index}"
+            uri
+        }
+
+    @Test
+    fun oneSystemRequestForEveryDeletableOriginalThenEachSourceIsChecked() {
+        val uris = deletableBatch(3)
+        addSource("content://picker/plain", jpeg(30_000, seed = 50))
+
+        assertEquals(StartResult.STARTED, startBatch(uris + "content://picker/plain"))
+        val results = awaitResults()
+        assertEquals(List(3) { OriginalState.Offered } + NOT_DELETABLE, results.map { it.original })
+        assertEquals("one decision at a time", StartResult.BUSY, startBatch(listOf("content://picker/plain")))
+        importer.dismissResult()
+        assertTrue("the offer is not dismissed by accident", importer.state.value is ImportState.Finished)
+
+        val request = requestDeletion()
+        assertEquals(
+            "request:" + (101..103).joinToString(",") { "content://media/external/images/media/$it" },
+            request,
+        )
+        assertEquals("a single system request", 1, deletion.batches.size)
+        assertEquals(List(3) { OriginalState.Deleting } + NOT_DELETABLE, awaitResults().map { it.original })
+        assertNull("a second tap does nothing", requestDeletion())
+
+        // The user confirmed; two originals are gone and one is still there.
+        source.entries.remove(uris[0])
+        source.entries.remove(uris[2])
+        importer.onDeletionAnswer(DeletionAnswer.CONFIRMED)
+
+        val settled = awaitResults { list -> list.none { it.original == OriginalState.Deleting } }
+        assertEquals(
+            listOf(
+                OriginalState.Settled(OriginalOutcome.DELETED),
+                OriginalState.Settled(OriginalOutcome.FAILED),
+                OriginalState.Settled(OriginalOutcome.DELETED),
+                NOT_DELETABLE,
+            ),
+            settled.map { it.original },
+        )
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (operationsInOrder().any { it.status == ImportStatus.ORIGINAL_DELETE_REQUESTED }) {
+            check(System.nanoTime() < deadline)
+            Thread.sleep(5)
+        }
+        val ops = operationsInOrder()
+        assertEquals(
+            listOf(
+                ImportStatus.COMPLETED,
+                ImportStatus.ORIGINAL_REMAINS,
+                ImportStatus.COMPLETED,
+                ImportStatus.ORIGINAL_REMAINS,
+            ),
+            ops.map { it.status },
+        )
+        assertEquals(ImportErrorCodes.DELETE_FAILED, ops[1].errorCode)
+        assertEquals(ImportErrorCodes.DELETE_UNSUPPORTED, ops[3].errorCode)
+        assertEquals("the vault copies are never touched", 4, items().size)
+        importer.dismissResult()
+        assertEquals(ImportState.Idle, importer.state.value)
+    }
+
+    @Test
+    fun sourceGoneBeforeTheBatchRequestIsLeftOut() {
+        val uris = deletableBatch(2)
+        assertEquals(StartResult.STARTED, startBatch(uris))
+        awaitResults()
+        source.entries.remove(uris[0])
+
+        assertEquals("request:content://media/external/images/media/102", requestDeletion())
+        importer.onDeletionAnswer(DeletionAnswer.DECLINED)
+
+        val settled = awaitResults { list -> list.none { it.original == OriginalState.Deleting } }
+        assertEquals(
+            listOf(
+                OriginalState.Settled(OriginalOutcome.SOURCE_GONE),
+                OriginalState.Settled(OriginalOutcome.DECLINED),
+            ),
+            settled.map { it.original },
+        )
+        assertEquals(listOf(listOf("content://media/external/images/media/102")), deletion.batches)
+    }
+
+    @Test
+    fun keepingTheOriginalsOfABatchKeepsTheSummaryOpen() {
+        val uris = deletableBatch(2)
+        assertEquals(StartResult.STARTED, startBatch(uris))
+        awaitResults()
+
+        importer.keepOriginal()
+
+        val results = (importer.state.value as ImportState.Finished).results
+        assertEquals(List(2) { OriginalState.Settled(OriginalOutcome.KEPT) }, results.map { it.original })
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (operationsInOrder().any { it.status != ImportStatus.ORIGINAL_REMAINS }) {
+            check(System.nanoTime() < deadline)
+            Thread.sleep(5)
+        }
+        assertTrue(operationsInOrder().all { it.errorCode == ImportErrorCodes.ORIGINAL_KEPT })
+        assertNull(requestDeletion())
+        assertTrue(deletion.batches.isEmpty())
+        importer.dismissResult()
+        assertEquals(ImportState.Idle, importer.state.value)
+    }
+
+    @Test
+    fun aDuplicateInsideTheBatchIsOfferedAfterTheExistingCopyIsReRead() {
+        val bytes = jpeg(30_000, seed = 77)
+        addSource("content://picker/d1", bytes)
+        addSource("content://picker/d2", bytes)
+        deletion.targets["content://picker/d1"] = "content://media/external/images/media/201"
+        deletion.targets["content://picker/d2"] = "content://media/external/images/media/202"
+
+        assertEquals(StartResult.STARTED, startBatch(listOf("content://picker/d1", "content://picker/d2")))
+        val results = awaitResults()
+
+        assertTrue(results[0] is ImportResult.Imported)
+        val duplicate = results[1] as ImportResult.AlreadyInVault
+        assertEquals(results[0].thumbnail?.itemId, duplicate.itemId)
+        assertEquals(OriginalState.Offered, duplicate.original)
+        assertEquals(1, items().size)
+        assertEquals(
+            "request:content://media/external/images/media/201,content://media/external/images/media/202",
+            requestDeletion(),
+        )
+    }
+
+    @Test
+    fun lockWithTheBatchOfferOpenSettlesEveryOfferedItem() {
+        val uris = deletableBatch(2)
+        assertEquals(StartResult.STARTED, startBatch(uris))
+        awaitResults()
+
+        session.lock()
+
+        val settled = awaitResults { list -> list.none { it.original == OriginalState.Offered } }
+        assertEquals(List(2) { OriginalState.Settled(OriginalOutcome.LOCKED) }, settled.map { it.original })
+        unlock()
+        runBlocking { assertTrue(importer.reconcileOperations()) }
+        assertTrue(operationsInOrder().all { it.status == ImportStatus.ORIGINAL_REMAINS })
+        importer.dismissResult()
+        assertEquals(ImportState.Idle, importer.state.value)
+    }
+
+    @Test
+    fun anEmptySelectionStartsNothing() {
+        assertEquals(StartResult.DISCARDED, startBatch(emptyList()))
+        assertEquals(ImportState.Idle, importer.state.value)
+    }
+
+    // endregion
+
     private fun failingAfter(
         file: OutputStream,
         after: Int,

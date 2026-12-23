@@ -2,8 +2,11 @@ package dev.myvault.core.database
 
 import android.content.Context
 import android.database.sqlite.SQLiteException
+import androidx.annotation.WorkerThread
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
+import androidx.room3.useReaderConnection
+import kotlinx.coroutines.runBlocking
 import net.zetetic.database.DatabaseErrorHandler
 import net.zetetic.database.Logger
 import net.zetetic.database.NoopTarget
@@ -119,7 +122,27 @@ class VaultDatabaseHandle internal constructor(
     val database: VaultDatabase,
     private val sqlCipherKey: ByteArray,
 ) : AutoCloseable {
+    /**
+     * Blocking; call off the main thread. After every write transaction Room
+     * refreshes its invalidation tracker asynchronously, inside an exclusive
+     * transaction. A close that lands in that refresh leaves the native
+     * connection open with its lock for the life of the process, and the
+     * next open of the file fails with `SQLITE_BUSY` (seen on the device;
+     * ADR 0020). A read first waits for the single connection, and so for
+     * any refresh in flight; the close then finds nothing running.
+     */
+    @WorkerThread
     override fun close() {
+        try {
+            // A read, not a write: a write transaction would start another refresh.
+            runBlocking {
+                database.useReaderConnection { connection ->
+                    connection.usePrepared("SELECT 1") { it.step() }
+                }
+            }
+        } catch (_: Exception) {
+            // Not openable (wrong key, damaged file) or already closed: nothing in flight to wait for.
+        }
         database.close()
         sqlCipherKey.fill(0)
     }

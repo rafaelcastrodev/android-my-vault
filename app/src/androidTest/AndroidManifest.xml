@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Test APK only (never in the app): a source with a declared size and no real
+             content, for the disk-full preflight test (ADR 0020, D7). It runs in the test
+             package's own process; the app reads it like any other provider. -->
+        <provider
+            android:name="dev.myvault.testing.SizedSourceProvider"
+            android:authorities="dev.myvault.test.sizedsource"
+            android:exported="true" />
+    </application>
+</manifest>

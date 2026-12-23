@@ -48,7 +48,7 @@ class VaultAccess(
     SetupGateway,
     BiometricSettingsGateway,
     PinChangeGateway {
-    private enum class Presence { UNKNOWN, ABSENT, PRESENT, UNRECOVERABLE }
+    private enum class Presence { UNKNOWN, ABSENT, PRESENT, UNRECOVERABLE, DATABASE_UNREADABLE }
 
     private val guard = Any()
     private var presence = Presence.UNKNOWN
@@ -112,7 +112,7 @@ class VaultAccess(
                     when (opened) {
                         Opened.OPENED -> CreateResult.Created
                         Opened.SUPERSEDED -> CreateResult.Superseded
-                        Opened.FAILED -> CreateResult.Failed
+                        Opened.FAILED, Opened.UNREADABLE -> CreateResult.Failed
                     }
                 }
             } catch (e: CancellationException) {
@@ -160,6 +160,7 @@ class VaultAccess(
                             Opened.OPENED -> PinUnlockResult.Unlocked.also { clearPinChangeNotice() }
                             Opened.SUPERSEDED -> PinUnlockResult.Superseded
                             Opened.FAILED -> PinUnlockResult.Failed
+                            Opened.UNREADABLE -> PinUnlockResult.Unrecoverable
                         }
                     }
                 }
@@ -220,7 +221,7 @@ class VaultAccess(
                 when (openSession(preparation.generation, keys)) {
                     Opened.OPENED -> BiometricUnlockResult.Unlocked.also { clearPinChangeNotice() }
                     Opened.SUPERSEDED -> BiometricUnlockResult.Superseded
-                    Opened.FAILED -> BiometricUnlockResult.Failed
+                    Opened.FAILED, Opened.UNREADABLE -> BiometricUnlockResult.Failed
                 }
             } catch (_: VaultKeyException.SlotCorrupted) {
                 biometricSlot.disable()
@@ -432,7 +433,7 @@ class VaultAccess(
 
     // endregion
 
-    private enum class Opened { OPENED, SUPERSEDED, FAILED }
+    private enum class Opened { OPENED, SUPERSEDED, FAILED, UNREADABLE }
 
     /** Opens the database for [keys] (ownership passes to the session). */
     private suspend fun openSession(
@@ -444,8 +445,15 @@ class VaultAccess(
                 VaultSession.OpenResult.OPENED -> Opened.OPENED
                 VaultSession.OpenResult.SUPERSEDED -> Opened.SUPERSEDED
             }
-        } catch (_: DatabaseUnavailableException) {
-            Opened.FAILED
+        } catch (e: DatabaseUnavailableException) {
+            if (e.unreadable) {
+                // ADR 0020, D5: the key is right (the slot opened), the file is damaged. Blocking until restart.
+                synchronized(guard) { if (presence == Presence.PRESENT) presence = Presence.DATABASE_UNREADABLE }
+                lock()
+                Opened.UNREADABLE
+            } else {
+                Opened.FAILED
+            }
         }
 
     /** Holds [payload] for the prompt; only while unlocked. Wiped by [lock]. */
@@ -547,7 +555,7 @@ class VaultAccess(
                 }
             synchronized(guard) {
                 // An unrecoverable state found by an unlock attempt stays until restart.
-                if (presence != Presence.UNRECOVERABLE) presence = detected
+                if (presence != Presence.UNRECOVERABLE && presence != Presence.DATABASE_UNREADABLE) presence = detected
             }
             publish()
         }
@@ -571,6 +579,10 @@ class VaultAccess(
 
                     Presence.UNRECOVERABLE -> {
                         GateState.UNRECOVERABLE
+                    }
+
+                    Presence.DATABASE_UNREADABLE -> {
+                        GateState.DATABASE_UNREADABLE
                     }
 
                     Presence.ABSENT -> {

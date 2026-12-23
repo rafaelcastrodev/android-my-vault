@@ -273,6 +273,83 @@ class OriginalDeletionFlowTest {
         assertFalse("source URI in logcat", log.contains(source.toString()))
     }
 
+    /**
+     * ADR 0020, D1/D2: a batch of three shared images and one file the app
+     * cannot delete runs in order, the summary offers the three originals,
+     * and a single system dialog deletes all of them; each source is checked
+     * on its own afterwards.
+     */
+    @Test
+    fun batchDeletesEveryOriginalWithOneSystemDialog() {
+        val sources = (21..23).map { insertSharedImage(seed = it) }
+        val plain = File(context.noBackupFilesDir, "test-batch-${UUID.randomUUID()}.jpg")
+        try {
+            MediaFixtures.writeJpeg(plain, 640, 480, seed = 24)
+            composeRule.waitForTag(GalleryTags.IMPORT)
+            val token = checkNotNull(importer.selectionToken())
+            val uris = sources.map { it.toString() } + Uri.fromFile(plain).toString()
+            assertEquals(StartResult.STARTED, importer.start(uris, token))
+
+            val results =
+                runBlocking {
+                    withTimeout(120_000) {
+                        importer.state.first { it is ImportState.Finished } as ImportState.Finished
+                    }.results
+                }
+            assertEquals(4, results.size)
+            assertTrue(results.all { it is ImportResult.Imported })
+            assertEquals(
+                List(3) { OriginalState.Offered } + OriginalState.Settled(OriginalOutcome.UNSUPPORTED),
+                results.map { it.original },
+            )
+            composeRule.waitForTag(ImportDialogTags.BATCH_RESULT)
+            composeRule.waitForTag(ImportDialogTags.batchItem(3))
+            composeRule.onNodeWithTag(ImportDialogTags.DELETE_ORIGINAL).performClick()
+
+            val (_, allow) = systemDeleteDialogButtons()
+            assertStillUnlockedBehindTheDialog()
+            assertEquals(
+                listOf(
+                    ImportStatus.ORIGINAL_DELETE_REQUESTED,
+                    ImportStatus.ORIGINAL_DELETE_REQUESTED,
+                    ImportStatus.ORIGINAL_DELETE_REQUESTED,
+                    ImportStatus.ORIGINAL_REMAINS,
+                ),
+                operations().map { it.status },
+            )
+            assertTrue(allow.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+
+            val settled =
+                runBlocking {
+                    withTimeout(60_000) {
+                        importer.state.first { state ->
+                            state is ImportState.Finished &&
+                                state.results.none { it.original == OriginalState.Deleting }
+                        } as ImportState.Finished
+                    }.results
+                }
+            assertEquals(
+                List(3) { OriginalState.Settled(OriginalOutcome.DELETED) } +
+                    OriginalState.Settled(OriginalOutcome.UNSUPPORTED),
+                settled.map { it.original },
+            )
+            sources.forEach { assertFalse("every original is gone", opens(it)) }
+            assertTrue("the file the app cannot delete stays", plain.exists())
+            assertNull("no second system dialog", findSystemDialogButtons())
+            val deadline = SystemClock.uptimeMillis() + 10_000
+            while (operations().take(3).any { it.status != ImportStatus.COMPLETED }) {
+                assertTrue("operations not closed", SystemClock.uptimeMillis() < deadline)
+                SystemClock.sleep(20)
+            }
+            assertTrue(operations().all { it.sourceUri == null })
+            composeRule.waitForTag(ImportDialogTags.DISMISS)
+            composeRule.onNodeWithTag(ImportDialogTags.DISMISS).performClick()
+            assertEquals(ImportState.Idle, importer.state.value)
+        } finally {
+            plain.delete()
+        }
+    }
+
     @Test
     fun keepOriginalClosesTheOfferWithoutTheSystemDialog() {
         val source = insertSharedImage(seed = 12)

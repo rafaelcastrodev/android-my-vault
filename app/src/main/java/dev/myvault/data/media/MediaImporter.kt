@@ -177,19 +177,41 @@ sealed interface ImportState {
     data object Idle : ImportState
 
     /**
+     * One item of the batch is being imported (ADR 0020, D1); items run one after the other.
+     *
      * @param totalBytes plaintext size when known (provider size while encrypting, written size while verifying).
-     * @param cancellable `false` once the item is being registered.
+     * @param cancellable `false` once the current item is being registered.
+     * @param itemIndex 0-based position of the current item in the selection.
+     * @param itemCount number of selected items.
+     * @param stopRequested the user cancelled while the current item was being registered: the batch
+     *   stops after it.
      */
     data class Running(
         val phase: ImportPhase,
         val processedBytes: Long,
         val totalBytes: Long?,
         val cancellable: Boolean,
-    ) : ImportState
+        val itemIndex: Int = 0,
+        val itemCount: Int = 1,
+        val stopRequested: Boolean = false,
+    ) : ImportState {
+        /** Whether "Cancelar" does something: the current item can be cancelled, or items remain to be skipped. */
+        val canCancel: Boolean get() = !stopRequested && (cancellable || itemIndex < itemCount - 1)
+    }
 
+    /** One result per selected item, in selection order. */
     data class Finished(
-        val result: ImportResult,
-    ) : ImportState
+        val results: List<ImportResult>,
+    ) : ImportState {
+        constructor(result: ImportResult) : this(listOf(result))
+
+        init {
+            require(results.isNotEmpty()) { "A finished import has at least one result" }
+        }
+
+        /** The result of a single-item import (the first item of a batch). */
+        val result: ImportResult get() = results.first()
+    }
 }
 
 enum class StartResult {
@@ -209,29 +231,43 @@ interface MediaImportGateway<R : Any> {
     /** Captured when the picker opens; `null` while locked. */
     fun selectionToken(): Long?
 
+    /** Imports [uris] one after the other, in this order (ADR 0020, D1). */
     fun start(
-        uri: String,
+        uris: List<String>,
         token: Long,
     ): StartResult
 
-    /** Cancels the running import, unless it is already registering the item. */
+    fun start(
+        uri: String,
+        token: Long,
+    ): StartResult = start(listOf(uri), token)
+
+    /**
+     * Cancels the batch: the current item is cancelled unless it is already
+     * being registered (then the batch stops after it); items not started
+     * are skipped. Items already imported stay in the vault.
+     */
     fun cancel()
 
     /** Drops a finished result (the dialog was closed); ignored while the original is offered or being deleted. */
     fun dismissResult()
 
     /**
-     * "Excluir original" (ADR 0012, D2/D4): checks the source again, moves
-     * the operation to `ORIGINAL_DELETE_REQUESTED` and returns the system
-     * request to launch. `null` when there is nothing to launch (no offer,
-     * locked, or settled without a dialog, e.g. the source is gone).
+     * "Excluir original(is)" (ADR 0012, D2/D4; ADR 0020, D2): checks every
+     * offered source again, moves the operations whose source still opens to
+     * `ORIGINAL_DELETE_REQUESTED` and returns one system request for all of
+     * them. `null` when there is nothing to launch (no offer, locked, or every
+     * source settled without a dialog, e.g. gone).
      */
     suspend fun requestOriginalDeletion(): R?
 
     /** Result of the system dialog; checked against the source and dropped after a lock (D4/D5). */
     fun onDeletionAnswer(answer: DeletionAnswer)
 
-    /** "Manter original": closes the offer and the dialog (`ORIGINAL_KEPT`). */
+    /**
+     * "Manter original(is)": closes the offer (`ORIGINAL_KEPT` for every
+     * offered item). A single-item result closes too; a batch summary stays.
+     */
     fun keepOriginal()
 }
 
@@ -253,6 +289,12 @@ interface MediaImportGateway<R : Any> {
  * `ORIGINAL_DELETE_REQUESTED` before the system dialog; whatever the dialog
  * answers, the source is opened again: gone → `COMPLETED`, still there →
  * `ORIGINAL_REMAINS`.
+ *
+ * Batches (ADR 0020, D1/D2): the selected items run one after the other
+ * through this same flow, each with its own operation created at its turn.
+ * The deletion of the originals is offered once, at the end, for every item
+ * that qualifies, as a single system request; each source is checked on its
+ * own before and after it. The batch lives in memory only.
  *
  * Every lock cancels the import (D2): the temporary is deleted, objects
  * already renamed are deleted, the row is left for [reconcileOperations] at
@@ -281,14 +323,30 @@ class MediaImporter<H : AutoCloseable, R : Any>(
         val generation: Long,
     )
 
-    /** An open offer to delete the original (ADR 0012); valid only in [generation]. */
-    private class Offer(
+    /** An item whose original can be deleted; [index] is its position in the results. */
+    private class OfferEntry(
+        val index: Int,
         val operationId: String,
-        val generation: Long,
         val sourceUri: String,
         val targetUri: String,
+    )
+
+    private enum class OfferPhase { OFFERED, DELETING }
+
+    /**
+     * The open offer to delete the originals of a finished batch (ADR 0012;
+     * ADR 0020, D2); valid only in [generation]. Mutable fields are guarded
+     * by [guard].
+     */
+    private class Offer(
+        val generation: Long,
+        val entries: List<OfferEntry>,
     ) {
+        var phase = OfferPhase.OFFERED
         var lockWatcher: Job? = null
+
+        /** The entries included in the system request. */
+        var requested: List<OfferEntry> = emptyList()
     }
 
     private sealed interface OriginalCheck {
@@ -312,15 +370,14 @@ class MediaImporter<H : AutoCloseable, R : Any>(
     @Volatile
     private var committedResult: ImportResult? = null
 
-    /** Offer prepared by the running job, installed with the published result. */
-    @Volatile
-    private var preparedOffer: Offer? = null
-
     /** The open offer; guarded by [guard]. */
     private var offer: Offer? = null
 
     /** Vault deletions in progress (ADR 0018, D4); [start] answers BUSY while any is held. Guarded by [guard]. */
     private var idleHolds = 0
+
+    /** Set by [cancel] while the current item registers: the batch stops after it. Guarded by [guard]. */
+    private var stopRequested = false
 
     /** Serializes operation creation with reconciliation, so the reconciler never closes a fresh row. */
     private val operationMutex = Mutex()
@@ -334,18 +391,21 @@ class MediaImporter<H : AutoCloseable, R : Any>(
         }
 
     override fun start(
-        uri: String,
+        uris: List<String>,
         token: Long,
     ): StartResult =
         synchronized(guard) {
             // Busy is decided by the published state: the job publishes its result as its last step.
             if (mutableState.value is ImportState.Running || offer != null || idleHolds > 0) return StartResult.BUSY
+            if (uris.isEmpty()) return StartResult.DISCARDED
             if (!session.isUnlocked.value || session.currentGeneration() != token) return StartResult.DISCARDED
+            val batch = uris.toList()
             cancelReason = null
+            stopRequested = false
             committedResult = null
-            preparedOffer = null
-            mutableState.value = ImportState.Running(ImportPhase.COPYING, 0, null, cancellable = true)
-            job = scope.launch(dispatcher) { execute(uri, token) }
+            mutableState.value =
+                ImportState.Running(ImportPhase.COPYING, 0, null, cancellable = true, itemCount = batch.size)
+            job = scope.launch(dispatcher) { execute(batch, token) }
             StartResult.STARTED
         }
 
@@ -364,18 +424,21 @@ class MediaImporter<H : AutoCloseable, R : Any>(
         synchronized(guard) {
             val running = job ?: return
             val current = mutableState.value
-            if (current !is ImportState.Running || !current.cancellable) return
+            if (current !is ImportState.Running || !current.canCancel) return
             if (cancelReason == null) cancelReason = CancelReason.USER
-            running.cancel()
+            if (current.cancellable) {
+                running.cancel()
+            } else {
+                // The current item is registering and must finish; the batch stops after it (D1).
+                stopRequested = true
+                mutableState.value = current.copy(stopRequested = true)
+            }
         }
     }
 
     override fun dismissResult() {
         synchronized(guard) {
-            val current = mutableState.value
-            if (current !is ImportState.Finished) return
-            val original = current.result.original
-            if (original == OriginalState.Offered || original == OriginalState.Deleting) return
+            if (mutableState.value !is ImportState.Finished || offer != null) return
             mutableState.value = ImportState.Idle
         }
     }
@@ -384,14 +447,21 @@ class MediaImporter<H : AutoCloseable, R : Any>(
         val kept =
             synchronized(guard) {
                 val open = offer ?: return
-                if (currentOriginal() != OriginalState.Offered) return
+                if (open.phase != OfferPhase.OFFERED) return
                 closeOffer(open)
-                mutableState.value = ImportState.Idle
+                val finished = mutableState.value as? ImportState.Finished
+                if (finished == null || finished.results.size == 1) {
+                    mutableState.value = ImportState.Idle
+                } else {
+                    open.entries.forEach { showOriginal(it.index, OriginalState.Settled(OriginalOutcome.KEPT)) }
+                }
                 open
             }
         scope.launch(dispatcher) {
             withOfferDatabase(kept) { operations ->
-                settleRow(operations, kept.operationId, ImportStatus.ORIGINAL_REMAINS, OriginalOutcome.KEPT)
+                kept.entries.forEach { entry ->
+                    settleRow(operations, entry.operationId, ImportStatus.ORIGINAL_REMAINS, OriginalOutcome.KEPT)
+                }
             }
         }
     }
@@ -400,29 +470,44 @@ class MediaImporter<H : AutoCloseable, R : Any>(
         val open =
             synchronized(guard) {
                 val open = offer ?: return null
-                if (currentOriginal() != OriginalState.Offered) return null
-                showOriginal(OriginalState.Deleting)
+                if (open.phase != OfferPhase.OFFERED) return null
+                open.phase = OfferPhase.DELETING
+                open.entries.forEach { showOriginal(it.index, OriginalState.Deleting) }
                 open
             }
         return withContext(dispatcher) {
             withOfferDatabase(open) { operations ->
-                // D4: the original is checked again right before the request.
-                if (source.probe(open.sourceUri) != SourcePresence.PRESENT) {
-                    settleRow(operations, open.operationId, ImportStatus.ORIGINAL_REMAINS, OriginalOutcome.SOURCE_GONE)
-                    settleOffer(open, OriginalOutcome.SOURCE_GONE)
+                val requested = mutableListOf<OfferEntry>()
+                for (entry in open.entries) {
+                    // D4: each original is checked again right before the request.
+                    if (source.probe(entry.sourceUri) != SourcePresence.PRESENT) {
+                        settleRow(
+                            operations,
+                            entry.operationId,
+                            ImportStatus.ORIGINAL_REMAINS,
+                            OriginalOutcome.SOURCE_GONE,
+                        )
+                        settleEntry(open, entry, OriginalOutcome.SOURCE_GONE)
+                        continue
+                    }
+                    try {
+                        operations.transition(entry.operationId, ImportStatus.ORIGINAL_DELETE_REQUESTED)
+                        requested += entry
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Left in READY_TO_DELETE_ORIGINAL; the next unlock closes it. Not requested without the state.
+                        settleEntry(open, entry, OriginalOutcome.FAILED)
+                    }
+                }
+                synchronized(guard) { open.requested = requested.toList() }
+                if (requested.isEmpty()) {
+                    finishOffer(open)
                     return@withOfferDatabase null
                 }
                 try {
-                    operations.transition(open.operationId, ImportStatus.ORIGINAL_DELETE_REQUESTED)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Left in READY_TO_DELETE_ORIGINAL; the next unlock closes it. No dialog without the state.
-                    settleOffer(open, OriginalOutcome.FAILED)
-                    return@withOfferDatabase null
-                }
-                try {
-                    deletion.createRequest(open.targetUri)
+                    // ADR 0020, D2: one system confirmation for every original of the batch.
+                    deletion.createRequest(requested.map { it.targetUri })
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -436,7 +521,7 @@ class MediaImporter<H : AutoCloseable, R : Any>(
     override fun onDeletionAnswer(answer: DeletionAnswer) {
         val open =
             synchronized(guard) {
-                offer?.takeIf { currentOriginal() == OriginalState.Deleting }
+                offer?.takeIf { it.phase == OfferPhase.DELETING }
             } ?: return
         scope.launch(dispatcher) {
             // D5: an answer that arrives after a lock is dropped; reconciliation checks the source.
@@ -455,81 +540,149 @@ class MediaImporter<H : AutoCloseable, R : Any>(
         operationMutex.withLock {
             val generation = session.currentGeneration()
             val current =
-                active?.takeIf { it.generation == generation }?.operationId
-                    ?: synchronized(guard) { offer }?.takeIf { it.generation == generation }?.operationId
+                buildSet {
+                    active?.takeIf { it.generation == generation }?.let { add(it.operationId) }
+                    synchronized(guard) { offer }
+                        ?.takeIf { it.generation == generation }
+                        ?.let { open -> open.entries.forEach { add(it.operationId) } }
+                }
             ImportReconciler(catalogOf(handle).operations, source::probe).reconcile(current)
         }
         return true
     }
 
+    /**
+     * Runs the batch (ADR 0020, D1): items one after the other, each through
+     * [importOnce]. A lock cancels the whole batch; the user's cancel stops it
+     * (the current item is cancelled or, while registering, finishes first).
+     * Items not reached are reported as cancelled or interrupted.
+     */
     private suspend fun execute(
-        uri: String,
+        uris: List<String>,
         generation: Long,
     ) {
-        val result =
-            try {
-                coroutineScope {
-                    val lockWatcher =
-                        launch {
-                            session.generations.first { it != generation }
-                            synchronized(guard) { if (cancelReason == null) cancelReason = CancelReason.LOCK }
-                            // The next unlock's reconciliation may close this row.
-                            active = null
-                            this@coroutineScope.cancel()
-                        }
-                    try {
-                        importOnce(uri, generation)
-                    } finally {
-                        lockWatcher.cancel()
+        val results = ArrayList<ImportResult>(uris.size)
+        val entries = mutableListOf<OfferEntry>()
+        try {
+            coroutineScope {
+                val lockWatcher =
+                    launch {
+                        session.generations.first { it != generation }
+                        synchronized(guard) { if (cancelReason == null) cancelReason = CancelReason.LOCK }
+                        // The next unlock's reconciliation may close this row.
+                        active = null
+                        this@coroutineScope.cancel()
                     }
+                try {
+                    for (index in uris.indices) {
+                        val stop =
+                            synchronized(guard) {
+                                if (stopRequested || cancelReason != null) {
+                                    true
+                                } else {
+                                    committedResult = null
+                                    mutableState.value =
+                                        ImportState.Running(
+                                            ImportPhase.COPYING,
+                                            0,
+                                            null,
+                                            cancellable = true,
+                                            itemIndex = index,
+                                            itemCount = uris.size,
+                                        )
+                                    false
+                                }
+                            }
+                        if (stop) break
+                        val result = importOnce(uris[index], generation, index, entries)
+                        results += result
+                        committedResult = null
+                        if (result is ImportResult.Interrupted) break
+                    }
+                } finally {
+                    lockWatcher.cancel()
                 }
-            } catch (e: CancellationException) {
-                val reason = synchronized(guard) { cancelReason }
+            }
+        } catch (e: CancellationException) {
+            val reason = synchronized(guard) { cancelReason }
+            // The item in progress when the batch was cancelled.
+            results +=
                 committedResult ?: when (reason) {
                     CancelReason.USER -> ImportResult.Cancelled
                     CancelReason.LOCK -> ImportResult.Interrupted
                     null -> throw e
                 }
+        }
+        val skipped =
+            if (results.lastOrNull() is ImportResult.Interrupted ||
+                synchronized(guard) { cancelReason } == CancelReason.LOCK
+            ) {
+                ImportResult.Interrupted
+            } else {
+                ImportResult.Cancelled
             }
+        while (results.size < uris.size) results += skipped
         synchronized(guard) {
-            mutableState.value = ImportState.Finished(installOffer(result))
-            preparedOffer = null
+            mutableState.value = ImportState.Finished(installOffer(results, entries, generation))
         }
     }
 
-    /** Opens the prepared offer if the session is still the one it was prepared in (D5). Under [guard]. */
-    private fun installOffer(result: ImportResult): ImportResult {
-        if (result.original != OriginalState.Offered) return result
-        val prepared = preparedOffer
-        if (prepared == null || session.currentGeneration() != prepared.generation) {
-            return result.withOriginal(OriginalState.Settled(OriginalOutcome.LOCKED))
+    /**
+     * Opens one offer for every entry if the session is still the one the
+     * batch ran in (D5); otherwise offered results become `LOCKED`. Under [guard].
+     */
+    private fun installOffer(
+        results: List<ImportResult>,
+        entries: List<OfferEntry>,
+        generation: Long,
+    ): List<ImportResult> {
+        val offered = entries.filter { results[it.index].original == OriginalState.Offered }
+        if (offered.isEmpty()) return results
+        if (session.currentGeneration() != generation) {
+            return results.map { result ->
+                if (result.original == OriginalState.Offered) {
+                    result.withOriginal(OriginalState.Settled(OriginalOutcome.LOCKED))
+                } else {
+                    result
+                }
+            }
         }
+        val prepared = Offer(generation, offered)
         offer = prepared
         prepared.lockWatcher =
             scope.launch {
                 session.generations.first { it != prepared.generation }
                 synchronized(guard) {
                     if (offer !== prepared) return@synchronized
-                    val outcome =
-                        when (currentOriginal()) {
-                            OriginalState.Deleting -> OriginalOutcome.LOCKED_DURING_DELETION
-                            else -> OriginalOutcome.LOCKED
-                        }
                     closeOffer(prepared)
-                    showOriginal(OriginalState.Settled(outcome))
+                    prepared.entries.forEach { entry ->
+                        val outcome =
+                            when (originalAt(entry.index)) {
+                                OriginalState.Offered -> OriginalOutcome.LOCKED
+                                OriginalState.Deleting -> OriginalOutcome.LOCKED_DURING_DELETION
+                                else -> null
+                            }
+                        if (outcome != null) showOriginal(entry.index, OriginalState.Settled(outcome))
+                    }
                 }
             }
-        return result
+        return results
     }
 
     /** Under [guard]. */
-    private fun currentOriginal(): OriginalState? = (mutableState.value as? ImportState.Finished)?.result?.original
+    private fun originalAt(index: Int): OriginalState? =
+        (mutableState.value as? ImportState.Finished)?.results?.getOrNull(index)?.original
 
     /** Under [guard]. */
-    private fun showOriginal(state: OriginalState) {
+    private fun showOriginal(
+        index: Int,
+        state: OriginalState,
+    ) {
         val current = mutableState.value as? ImportState.Finished ?: return
-        if (current.result.original == null) return
-        mutableState.value = ImportState.Finished(current.result.withOriginal(state))
+        val result = current.results.getOrNull(index) ?: return
+        if (result.original == null) return
+        mutableState.value =
+            ImportState.Finished(current.results.toMutableList().also { it[index] = result.withOriginal(state) })
     }
 
     /** Under [guard]. */
@@ -538,15 +691,19 @@ class MediaImporter<H : AutoCloseable, R : Any>(
         open.lockWatcher?.cancel()
     }
 
-    private fun settleOffer(
+    private fun settleEntry(
         open: Offer,
+        entry: OfferEntry,
         outcome: OriginalOutcome,
     ) {
         synchronized(guard) {
             if (offer !== open) return
-            closeOffer(open)
-            showOriginal(OriginalState.Settled(outcome))
+            showOriginal(entry.index, OriginalState.Settled(outcome))
         }
+    }
+
+    private fun finishOffer(open: Offer) {
+        synchronized(guard) { closeOffer(open) }
     }
 
     /**
@@ -567,37 +724,35 @@ class MediaImporter<H : AutoCloseable, R : Any>(
             }
         }
 
-    /** D4: whatever the dialog answered, the source decides. */
+    /** D4: whatever the dialog answered, each source decides on its own (ADR 0020, D2). */
     private suspend fun checkAfterRequest(
         operations: ImportOperationRepository,
         open: Offer,
         answer: DeletionAnswer,
     ) {
-        if (synchronized(guard) { offer !== open }) return
-        val outcome =
-            when (source.probe(open.sourceUri)) {
-                SourcePresence.GONE -> {
-                    OriginalOutcome.DELETED
-                }
+        val requested = synchronized(guard) { if (offer !== open) return else open.requested }
+        for (entry in requested) {
+            val outcome =
+                when (source.probe(entry.sourceUri)) {
+                    SourcePresence.GONE -> {
+                        OriginalOutcome.DELETED
+                    }
 
-                SourcePresence.PRESENT -> {
-                    if (answer ==
-                        DeletionAnswer.DECLINED
-                    ) {
-                        OriginalOutcome.DECLINED
-                    } else {
-                        OriginalOutcome.FAILED
+                    SourcePresence.PRESENT -> {
+                        if (answer == DeletionAnswer.DECLINED) OriginalOutcome.DECLINED else OriginalOutcome.FAILED
+                    }
+
+                    SourcePresence.UNKNOWN -> {
+                        OriginalOutcome.UNVERIFIED
                     }
                 }
-
-                SourcePresence.UNKNOWN -> {
-                    OriginalOutcome.UNVERIFIED
-                }
-            }
-        val status = if (outcome == OriginalOutcome.DELETED) ImportStatus.COMPLETED else ImportStatus.ORIGINAL_REMAINS
-        // If this fails the row stays in ORIGINAL_DELETE_REQUESTED and the next unlock checks it again.
-        settleRow(operations, open.operationId, status, outcome)
-        settleOffer(open, outcome)
+            val status =
+                if (outcome == OriginalOutcome.DELETED) ImportStatus.COMPLETED else ImportStatus.ORIGINAL_REMAINS
+            // If this fails the row stays in ORIGINAL_DELETE_REQUESTED and the next unlock checks it again.
+            settleRow(operations, entry.operationId, status, outcome)
+            settleEntry(open, entry, outcome)
+        }
+        finishOffer(open)
     }
 
     /** Best effort: a row left behind is closed by the next unlock's reconciliation. */
@@ -619,6 +774,8 @@ class MediaImporter<H : AutoCloseable, R : Any>(
     private suspend fun importOnce(
         uri: String,
         generation: Long,
+        index: Int,
+        offerEntries: MutableList<OfferEntry>,
     ): ImportResult {
         val handle = session.databaseOrNull()
         val cipher = session.withKeys { it.objectCipher }
@@ -717,7 +874,7 @@ class MediaImporter<H : AutoCloseable, R : Any>(
             committedResult = result
             return when (val check = checkOriginal(uri, type.kind, committed, stored, cipher)) {
                 is OriginalCheck.Offerable -> {
-                    preparedOffer = Offer(id, generation, uri, check.targetUri)
+                    offerEntries += OfferEntry(index, id, uri, check.targetUri)
                     result.withOriginal(OriginalState.Offered)
                 }
 
@@ -793,8 +950,8 @@ class MediaImporter<H : AutoCloseable, R : Any>(
         total: Long?,
     ) {
         synchronized(guard) {
-            val cancellable = (mutableState.value as? ImportState.Running)?.cancellable ?: true
-            mutableState.value = ImportState.Running(phase, processed, total, cancellable)
+            val current = mutableState.value as? ImportState.Running ?: return
+            mutableState.value = current.copy(phase = phase, processedBytes = processed, totalBytes = total)
         }
     }
 

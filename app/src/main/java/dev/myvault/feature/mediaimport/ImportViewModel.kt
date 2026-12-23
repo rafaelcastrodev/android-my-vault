@@ -21,18 +21,35 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** Progress of the running import, for the progress dialog (spec 9.6). */
+/** Progress of the running import, per file and for the whole batch (spec 9.6; ADR 0020, D1). */
 data class ImportProgressUi(
     val phase: ImportPhase,
-    /** 0..1, or `null` when the total is unknown (indeterminate bar). */
+    /** 0..1 for the current file, or `null` when its total is unknown (indeterminate bar). */
     val fraction: Float?,
+    /** Whether "Cancelar" does something (the current item, or the items not started yet). */
     val cancellable: Boolean,
-)
+    val itemIndex: Int = 0,
+    val itemCount: Int = 1,
+    /** Cancel was pressed while the current item registers; the batch stops after it. */
+    val stopRequested: Boolean = false,
+) {
+    val isBatch: Boolean get() = itemCount > 1
+
+    /** 0..1 over the whole batch: finished items plus the known part of the current one. */
+    val totalFraction: Float
+        get() = ((itemIndex + (fraction ?: 0f)) / itemCount).coerceIn(0f, 1f)
+}
 
 data class ImportUiState(
     val progress: ImportProgressUi? = null,
-    val result: ImportResult? = null,
+    /** One result per selected item; empty while idle or running. */
+    val results: List<ImportResult> = emptyList(),
 ) {
+    /** The result of a single-item import, `null` for a batch (shown as a summary). */
+    val result: ImportResult? get() = results.singleOrNull()
+
+    val isBatchResult: Boolean get() = results.size > 1
+
     /** Preview of the vault copy, loaded by the app's image loader (ADR 0013, D8). */
     val thumbnail: ThumbnailRef? get() = result?.thumbnail
 
@@ -63,7 +80,7 @@ class ImportViewModel<R : Any>(
                 when (state) {
                     ImportState.Idle -> ImportUiState()
                     is ImportState.Running -> ImportUiState(progress = state.toUi())
-                    is ImportState.Finished -> ImportUiState(result = state.result)
+                    is ImportState.Finished -> ImportUiState(results = state.results)
                 }
             }.stateIn(viewModelScope, SharingStarted.Eagerly, ImportUiState())
 
@@ -74,13 +91,13 @@ class ImportViewModel<R : Any>(
         return selectionToken != null
     }
 
-    /** Picker result; `null` when the user closed it without choosing. */
-    fun onPicked(uri: String?) {
+    /** Picker result, in selection order; empty when the user closed it without choosing. */
+    fun onPicked(uris: List<String>) {
         val token = selectionToken
         selectionToken = null
-        if (uri == null || token == null) return
+        if (uris.isEmpty() || token == null) return
         // A selection from an earlier session is discarded by the importer (D3).
-        importer.start(uri, token)
+        importer.start(uris, token)
     }
 
     fun cancel() = importer.cancel()
@@ -131,5 +148,5 @@ private fun ImportState.Running.toUi(): ImportProgressUi {
         } else {
             (processedBytes.toDouble() / total).toFloat().coerceIn(0f, 1f)
         }
-    return ImportProgressUi(phase, fraction, cancellable)
+    return ImportProgressUi(phase, fraction, canCancel, itemIndex, itemCount, stopRequested)
 }

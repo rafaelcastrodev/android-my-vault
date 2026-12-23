@@ -29,6 +29,10 @@ class CatalogData {
 
     @Volatile
     var commitCalls = 0
+
+    /** Runs inside [FakeImportCatalog.commit] before anything else (blocks the registration in tests). */
+    @Volatile
+    var commitHook: (() -> Unit)? = null
 }
 
 class FakeHandle(
@@ -107,6 +111,7 @@ class FakeImportCatalog(
         item: NewMediaItem,
     ): CommitResult {
         ensureOpen()
+        data.commitHook?.invoke()
         data.commitCalls++
         data.commitFailure?.let { throw it }
         val existing = data.media.findByContentSha256(checkNotNull(item.contentSha256))
@@ -153,7 +158,12 @@ class FakeMediaSource : MediaSource {
 /** Deletable sources are those in [targets]; requests are strings. */
 class FakeOriginalDeletion : OriginalDeletion<String> {
     val targets = linkedMapOf<String, String>()
+
+    /** Every target URI ever requested, flattened. */
     val requests = mutableListOf<String>()
+
+    /** One entry per system request (ADR 0020, D2: one request per batch). */
+    val batches = mutableListOf<List<String>>()
 
     @Volatile
     var createFailure: RuntimeException? = null
@@ -163,10 +173,13 @@ class FakeOriginalDeletion : OriginalDeletion<String> {
         kind: dev.myvault.domain.model.MediaKind,
     ): String? = targets[sourceUri]
 
-    override fun createRequest(targetUri: String): String {
+    override fun createRequest(targetUris: List<String>): String {
         createFailure?.let { throw it }
-        synchronized(requests) { requests += targetUri }
-        return "request:$targetUri"
+        synchronized(requests) {
+            requests += targetUris
+            batches += targetUris.toList()
+        }
+        return "request:" + targetUris.joinToString(",")
     }
 }
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The debug build installs side by side with the personal release (ADR 0020, D3). -->
+    <string name="app_name" translatable="false">Vault (debug)</string>
+</resources>
