@@ -6,7 +6,7 @@ aparelho de referência, por `adb`, sem loja.
 | Build | `applicationId` | Nome | Assinatura |
 |---|---|---|---|
 | debug | `br.com.heavygo.maivault.debug` | Vault (debug) | chave debug do Android SDK (`~/.android/debug.keystore`) |
-| release | `br.com.heavygo.maivault` | Vault | chave pessoal PKCS#12, fora do repositório |
+| release | `br.com.heavygo.maivault` | Vault | chave pessoal PKCS#12 em `signing/` (ignorada pelo git, nunca versionada) |
 
 Os dois convivem no aparelho. A suíte instrumentada roda no debug e apaga o
 Vault dele, nunca o do release. O pacote do código continua `dev.myvault`
@@ -14,31 +14,28 @@ Vault dele, nunca o do release. O pacote do código continua `dev.myvault`
 
 ## 1. Chave de assinatura (uma vez)
 
+A chave fica em `signing/` na raiz do projeto. A pasta é ignorada pelo git
+(`/signing/` no `.gitignore`) e nunca é versionada; o script de release, na
+mesma pasta, também não. A chave foi movida para lá em 2026-12-22, a pedido do
+usuário (antes ficava em `~/.myvault-keys/`; ADR 0020, D4).
+
 Gerada por você, com o `keytool` do JDK. A senha é digitada só no prompt do
 `keytool` e nunca vai para a linha de comando, para o repositório ou para o
 Claude:
 
 ```bash
-mkdir -p ~/.myvault-keys && chmod 700 ~/.myvault-keys
+mkdir -p signing && chmod 700 signing
 keytool -genkeypair -v -storetype PKCS12 \
-  -keystore ~/.myvault-keys/myvault-release.p12 -alias myvault \
+  -keystore signing/myvault-release.p12 -alias myvault \
   -keyalg RSA -keysize 4096 -sigalg SHA256withRSA -validity 10958 \
   -dname "CN=Vault pessoal"
-chmod 600 ~/.myvault-keys/myvault-release.p12
+chmod 600 signing/myvault-release.p12
 ```
 
 - RSA 4096, validade de 30 anos (10 958 dias), uma senha só (PKCS#12 usa a
   mesma para o arquivo e a chave).
-- `.gitignore` já ignora `*.keystore`, `*.jks` e `keystore.properties`; o
-  arquivo fica fora da árvore do projeto de qualquer forma.
-
-Caminho e alias em `~/.gradle/gradle.properties` (fora do repositório; sem
-senha):
-
-```properties
-myvault.release.storeFile=/home/<usuário>/.myvault-keys/myvault-release.p12
-myvault.release.keyAlias=myvault
-```
+- Nada em `~/.gradle/gradle.properties`: o script passa o caminho e o alias
+  com `-P`.
 
 ### Guarda da chave
 
@@ -48,29 +45,43 @@ myvault.release.keyAlias=myvault
 - **Perder a chave ou a senha = perder as atualizações:** o Android só
   instala uma atualização assinada pela mesma chave. Sem ela, a única saída
   é desinstalar o Vault, o que apaga o conteúdo (não há backup, ADR 0004).
-- Não copie a chave para o aparelho, para a nuvem ou para o repositório.
+- Dentro do projeto, a chave segue qualquer cópia, backup ou sincronização
+  da pasta `my-vault`. Não copie a pasta para a nuvem nem para o aparelho, e
+  nunca use `git add -f` em `signing/`.
+- O `signing/release.sh` também não é versionado. Guarde uma cópia junto com
+  as cópias da chave, ou recrie-o a partir da seção 2.
 
 Impressão digital do certificado (para conferir APKs depois):
 
 ```bash
-keytool -list -v -storetype PKCS12 -keystore ~/.myvault-keys/myvault-release.p12 -alias myvault \
+keytool -list -v -storetype PKCS12 -keystore signing/myvault-release.p12 -alias myvault \
   | grep -E 'SHA256:'
 ```
 
 ## 2. Build assinado
 
-A senha vem só do ambiente, lida com `read -s` no terminal da build. Sem a
-variável, `assembleRelease` gera `app-release-unsigned.apk` (por isso
-`./gradlew check assembleRelease` continua rodando sem a senha).
-
 ```bash
-export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-read -rs -p "Senha da chave: " MYVAULT_KEYSTORE_PASSWORD; echo
-export MYVAULT_KEYSTORE_PASSWORD
-./gradlew clean assembleRelease
-unset MYVAULT_KEYSTORE_PASSWORD
-ls app/build/outputs/apk/release/app-release.apk
+bash signing/release.sh            # build + verificações; APK em signing/out/
+bash signing/release.sh --install  # idem, depois adb install -r e início no aparelho
 ```
+
+O script:
+
+1. Recusa rodar se a chave não estiver em `signing/`, se a pasta não for
+   ignorada pelo git, se algum arquivo dela for rastreado ou se a chave não
+   tiver permissão 600.
+2. Lê a senha com `read -s`, exporta `MYVAULT_KEYSTORE_PASSWORD` só para a
+   build e apaga a variável no fim.
+3. Roda `./gradlew --no-configuration-cache clean assembleRelease`, com
+   caminho e alias por `-P`. Sem o cache de configuração, a senha lida do
+   ambiente não fica gravada em `.gradle/configuration-cache/`.
+4. Faz as verificações da seção 3. Confere o SHA-256 do certificado contra
+   o valor esperado e exige zero referências a `android.util.Log`.
+5. Copia o APK para `signing/out/vault-<versionName>-<versionCode>.apk` e
+   imprime o SHA-256.
+
+Sem a senha, `./gradlew check assembleRelease` gera
+`app-release-unsigned.apk`, como antes.
 
 Configuração: v1 desligado, v2 e v3 ligados. Com `minSdk` 33 o APK sai só com
 o esquema v3 (verificado no 1.0.0), suportado desde a API 28.
@@ -97,7 +108,8 @@ b231fbafb9a9e6e5389a0a7e9c2f3be53b83fc699e60c4a0f5d06fdddbcf1d23
 ```
 
 Esse é o SHA-256 do certificado da chave gerada em 2026-12-22 (público; serve
-para conferir qualquer APK futuro).
+para conferir qualquer APK futuro; o `signing/release.sh` o compara
+automaticamente).
 
 ## 4. Instalação
 

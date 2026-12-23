@@ -77,6 +77,20 @@ migração nova.
   v3, o que o `apksigner verify` confirmou; o v3 é suportado desde a API 28.
 - Procedimento, duas cópias offline e "perder a chave = perder as
   atualizações": `docs/release.md`.
+- **Alteração a pedido do usuário (2026-12-22, depois do 1.0.0):** a chave
+  saiu de `~/.myvault-keys/` e foi para `signing/` dentro do projeto,
+  pasta ignorada pelo git. Na mesma pasta fica o `release.sh`, também não
+  versionado, que faz build, verificações e instalação.
+  - Riscos aceitos: a chave acompanha cópias, backups e sincronizações da
+    pasta do projeto, e um `git add -f` a versionaria.
+  - Mitigação: o script recusa rodar se a pasta não estiver ignorada ou
+    tiver algum arquivo rastreado.
+  - O caminho e o alias saíram do `~/.gradle/gradle.properties` e são
+    passados por `-P`.
+  - A build assinada roda com `--no-configuration-cache`: o cache de
+    configuração está ligado no projeto e guardaria em
+    `.gradle/configuration-cache/` o valor lido do ambiente. O cache
+    existente, gravado pela build do 1.0.0, foi apagado.
 
 ## D5 — Banco ilegível com o PIN certo
 

@@ -482,7 +482,8 @@ Detalhes: ADR 0019.
 ## Release pessoal
 
 `br.com.heavygo.maivault`, versão 1.0.0 (`versionCode` 2), assinado com a
-chave pessoal PKCS#12 fora do repositório. Build, assinatura, guarda da
+chave pessoal PKCS#12 em `signing/` (pasta ignorada pelo git, junto com o
+script `signing/release.sh`). Build, assinatura, guarda da
 chave, verificações (`apksigner`, `aapt2`, `dexdump`) e instalação:
 [`docs/release.md`](docs/release.md). O debug é `br.com.heavygo.maivault.debug`
 ("Vault (debug)") e convive com o release; a suíte instrumentada apaga só o

@@ -27,10 +27,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Personal release key (ADR 0020, D4): a PKCS#12 file outside the repository. Its path and
-    // alias come from ~/.gradle/gradle.properties; the password only from the environment, read
-    // with `read -s` right before the build. Without the password the release stays unsigned,
-    // so `check assembleRelease` keeps working without the key.
+    // Personal release key (ADR 0020, D4): a PKCS#12 file in the git-ignored signing/ folder,
+    // never versioned. signing/release.sh passes its path and alias with -P and the password
+    // only through the environment (`read -s`, no configuration cache). Without the password
+    // the release stays unsigned, so `check assembleRelease` keeps working without the key.
     val releaseStoreFile = providers.gradleProperty("myvault.release.storeFile").orNull
     val releaseStorePassword = providers.environmentVariable("MYVAULT_KEYSTORE_PASSWORD").orNull
     val releaseSigning =

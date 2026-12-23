@@ -1025,8 +1025,9 @@ build/instalação documentado.
 > certo leva a uma tela bloqueante própria, sem apagar nada.
 >
 > `applicationId` `br.com.heavygo.maivault` (debug com sufixo `.debug`),
-> versão 1.0.0 (`versionCode` 2), release assinado com chave PKCS#12 fora
-> do repositório; procedimento em `docs/release.md`.
+> versão 1.0.0 (`versionCode` 2), release assinado com chave PKCS#12 em
+> `signing/` (pasta ignorada pelo git, com o script `release.sh`);
+> procedimento em `docs/release.md`.
 >
 > Testes opt-in no aparelho: processo encerrado em três pontos da
 > importação, armazenamento cheio real, arquivo acima de 2 GiB, vídeo
