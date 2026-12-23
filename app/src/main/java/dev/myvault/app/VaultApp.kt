@@ -13,6 +13,7 @@ import coil3.ImageLoader
 import dev.myvault.app.navigation.VaultNavHost
 import dev.myvault.core.designsystem.theme.VaultTheme
 import dev.myvault.core.session.GateState
+import dev.myvault.data.media.MediaExportGateway
 import dev.myvault.feature.lock.LockRoute
 import dev.myvault.feature.lock.UnrecoverableReason
 import dev.myvault.feature.lock.UnrecoverableScreen
@@ -31,6 +32,7 @@ object VaultAppTags {
 @Composable
 fun VaultApp(
     imageLoader: ImageLoader,
+    exporter: MediaExportGateway,
     sessionViewModel: VaultSessionViewModel = viewModel(factory = VaultSessionViewModel.Factory),
 ) {
     // collectAsState (not the lifecycle-aware variant): the gate must reflect a lock that
@@ -56,6 +58,7 @@ fun VaultApp(
                         navigator = sessionViewModel.navigator,
                         onLock = sessionViewModel::lock,
                         imageLoader = imageLoader,
+                        exporter = exporter,
                     )
                 }
 

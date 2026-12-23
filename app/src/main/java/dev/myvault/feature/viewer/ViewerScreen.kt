@@ -60,6 +60,10 @@ import dev.myvault.domain.model.SortOrder
 import dev.myvault.feature.deletion.DeleteMediaHost
 import dev.myvault.feature.deletion.DeleteMediaViewModel
 import dev.myvault.feature.deletion.deleteMessageText
+import dev.myvault.feature.export.ExportConfirmationHost
+import dev.myvault.feature.export.ExportMediaViewModel
+import dev.myvault.feature.export.MediaAction
+import dev.myvault.feature.export.MediaActionsMenu
 import dev.myvault.feature.folders.MoveToFolderHost
 import dev.myvault.feature.folders.MoveToFolderViewModel
 import kotlinx.coroutines.launch
@@ -71,8 +75,10 @@ object ViewerTags {
     const val PREVIOUS = "viewer_previous"
     const val NEXT = "viewer_next"
     const val CLOSE = "viewer_close"
+    const val MENU = "viewer_menu"
     const val MOVE = "viewer_move"
     const val DELETE = "viewer_delete"
+    const val EXPORT = "viewer_export"
 }
 
 /**
@@ -81,6 +87,8 @@ object ViewerTags {
  * which stays on screen after the move. "Excluir" asks and deletes it
  * permanently (ADR 0018, D3): the next photo of the scope follows, else the
  * previous one, else the viewer closes and the grid shows the result.
+ * "Exportar" copies it to the device's gallery (ADR 0021); if it was removed
+ * from the vault afterwards, the viewer moves on in the same way.
  */
 @Composable
 fun ViewerRoute(
@@ -99,6 +107,8 @@ fun ViewerRoute(
         )
     val moveModel: MoveToFolderViewModel = viewModel(factory = MoveToFolderViewModel.Factory)
     val deleteModel: DeleteMediaViewModel = viewModel(factory = DeleteMediaViewModel.Factory)
+    val exportModel: ExportMediaViewModel = viewModel(factory = ExportMediaViewModel.Factory)
+    val removed by exportModel.removedIds.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val state by model.state.collectAsState()
     val deleting by deleteModel.deletion.busy.collectAsState()
@@ -118,6 +128,19 @@ fun ViewerRoute(
             }
         }
         deleteModel.deletion.consumeOutcome()
+    }
+    LaunchedEffect(removed) {
+        val current =
+            model.state.value.ref
+                ?.id
+        if (current == null || current !in removed) return@LaunchedEffect
+        // Off this effect: dismissing the result restarts it.
+        routeScope.launch {
+            if (!model.showAfterDeletion()) {
+                model.close()
+                onClose()
+            }
+        }
     }
     BackHandler {
         model.close()
@@ -147,11 +170,13 @@ fun ViewerRoute(
             onMove = { state.ref?.id?.let { moveModel.mover.open(setOf(it)) } },
             onDelete = { state.ref?.id?.let { deleteModel.deletion.request(setOf(it)) } },
             deleting = deleting,
+            onExport = { state.ref?.id?.let { exportModel.export.request(setOf(it)) } },
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
     }
     MoveToFolderHost(moveModel.mover, snackbar)
     DeleteMediaHost(deleteModel.deletion, snackbar, showOutcome = false)
+    ExportConfirmationHost(exportModel.export)
 }
 
 @Composable
@@ -165,7 +190,9 @@ fun ViewerScreen(
     onMove: () -> Unit = {},
     onDelete: () -> Unit = {},
     deleting: Boolean = false,
+    onExport: () -> Unit = {},
 ) {
+    var menu by remember { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxSize()
@@ -178,17 +205,24 @@ fun ViewerScreen(
                 Text(stringResource(R.string.viewer_close))
             }
             Box(Modifier.weight(1f))
-            TextButton(
-                onClick = onMove,
-                enabled = state.ref != null,
-                modifier = Modifier.testTag(ViewerTags.MOVE),
-            ) { Text(stringResource(R.string.move_to_folder)) }
-            TextButton(
-                onClick = onDelete,
-                enabled = state.ref != null && !deleting,
-                modifier = Modifier.testTag(ViewerTags.DELETE),
-            ) { Text(stringResource(R.string.delete_media_action)) }
             TextButton(onClick = onLock) { Text(stringResource(R.string.action_lock)) }
+            MediaActionsMenu(
+                expanded = menu,
+                onExpandedChange = { menu = it },
+                actions =
+                    listOf(
+                        MediaAction(stringResource(R.string.move_to_folder), ViewerTags.MOVE, onClick = onMove),
+                        MediaAction(stringResource(R.string.export_action), ViewerTags.EXPORT, onClick = onExport),
+                        MediaAction(
+                            label = stringResource(R.string.delete_media_action),
+                            tag = ViewerTags.DELETE,
+                            enabled = !deleting,
+                            onClick = onDelete,
+                        ),
+                    ),
+                enabled = state.ref != null,
+                modifier = Modifier.testTag(ViewerTags.MENU),
+            )
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val image = state.image

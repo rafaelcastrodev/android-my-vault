@@ -1,5 +1,6 @@
 package dev.myvault.feature.deletion
 
+import dev.myvault.data.media.FakeExportGateway
 import dev.myvault.data.media.FakeMediaLibrary
 import dev.myvault.data.media.TestDeleter
 import dev.myvault.data.media.media
@@ -137,7 +138,14 @@ class MediaDeletionTest {
     fun galleryClearsTheSelectionAfterDeletingAndKeepsItOnFailure() =
         runTest {
             seed()
-            val model = GalleryViewModel(library, GalleryOrderStore(), support.deleter, io = main.dispatcher)
+            val model =
+                GalleryViewModel(
+                    library,
+                    GalleryOrderStore(),
+                    support.deleter,
+                    FakeExportGateway(),
+                    io = main.dispatcher,
+                )
             model.startSelection("m0")
             model.toggle("broken")
             library.repository.deleteFailure = IOException("disk")
@@ -156,7 +164,14 @@ class MediaDeletionTest {
     fun galleryLockDiscardsTheConfirmationAndTheSelection() =
         runTest {
             seed()
-            val model = GalleryViewModel(library, GalleryOrderStore(), support.deleter, io = main.dispatcher)
+            val model =
+                GalleryViewModel(
+                    library,
+                    GalleryOrderStore(),
+                    support.deleter,
+                    FakeExportGateway(),
+                    io = main.dispatcher,
+                )
             model.startSelection("m0")
             model.deleteSelection()
             library.lock()

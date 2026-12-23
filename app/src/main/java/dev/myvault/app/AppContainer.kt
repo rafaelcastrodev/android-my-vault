@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.IntentSender
 import android.graphics.Bitmap
 import android.os.storage.StorageManager
+import android.webkit.MimeTypeMap
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import dev.myvault.VaultApplication
@@ -32,9 +33,12 @@ import dev.myvault.core.storage.VaultObjectStore
 import dev.myvault.core.storage.VaultStorageLayout
 import dev.myvault.data.media.AndroidThumbnailGenerator
 import dev.myvault.data.media.ContentMediaSource
+import dev.myvault.data.media.ExportNaming
 import dev.myvault.data.media.MediaDeleter
+import dev.myvault.data.media.MediaExporter
 import dev.myvault.data.media.MediaImporter
 import dev.myvault.data.media.MediaStoreOriginalDeletion
+import dev.myvault.data.media.MediaStoreSharedGallery
 import dev.myvault.data.media.ObjectReconciler
 import dev.myvault.data.media.RoomImportCatalog
 import dev.myvault.data.media.RoomMediaRepository
@@ -254,6 +258,21 @@ class AppContainer(
             files = StoreMediaFiles(objectStore),
             onFilesPending = storageMaintenance::requestPass,
             evictThumbnails = images::evict,
+        )
+
+    /**
+     * Export to the device's gallery (ADR 0021), cancelled by every lock. Created with the
+     * container so pending copies of a process that died are deleted at startup, without an unlock.
+     */
+    val exporter: MediaExporter<VaultDatabaseHandle> =
+        MediaExporter(
+            session = session,
+            mediaOf = { RoomMediaRepository(it.database) },
+            store = objectStore,
+            gallery = MediaStoreSharedGallery(appContext),
+            naming = ExportNaming(MimeTypeMap.getSingleton()::getExtensionFromMimeType),
+            deleter = mediaDeleter,
+            scope = applicationScope,
         )
 
     /** Deletion results that outlive the viewer or player that produced them; cleared at every lock. */

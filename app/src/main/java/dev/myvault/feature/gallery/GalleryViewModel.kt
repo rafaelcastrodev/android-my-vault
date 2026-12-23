@@ -14,6 +14,7 @@ import androidx.paging.insertSeparators
 import androidx.paging.map
 import dev.myvault.app.vaultContainer
 import dev.myvault.data.media.MediaDeleter
+import dev.myvault.data.media.MediaExportGateway
 import dev.myvault.data.media.MediaLibrary
 import dev.myvault.data.media.MediaPagingSource
 import dev.myvault.domain.model.Folder
@@ -22,6 +23,7 @@ import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
 import dev.myvault.feature.deletion.DeletionNotices
 import dev.myvault.feature.deletion.MediaDeletion
+import dev.myvault.feature.export.MediaExport
 import dev.myvault.feature.folders.FolderEditor
 import dev.myvault.feature.folders.FolderMover
 import dev.myvault.feature.folders.observe
@@ -84,13 +86,16 @@ data class ScopeHeader(
  *
  * Selection (ADR 0017, D3): a set of ids in memory only, cleared by every lock
  * and after a move or a deletion; [mover] moves it and [deletion] deletes it
- * permanently (ADR 0018).
+ * permanently (ADR 0018). [export] copies it to the device's gallery and
+ * takes the exported items off it, so the ones that failed stay selected
+ * (ADR 0021).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class GalleryViewModel(
     private val library: MediaLibrary,
     private val orderStore: GalleryOrderStore,
     deleter: MediaDeleter,
+    exporter: MediaExportGateway,
     val scope: MediaScope = MediaScope.All,
     /** Results left by a viewer or player that closed after deleting (ADR 0018, D5). */
     val notices: DeletionNotices = DeletionNotices(),
@@ -113,6 +118,9 @@ class GalleryViewModel(
 
     /** Permanent deletion of the selection (ADR 0018, D3); clears the selection once done. */
     val deletion = MediaDeletion(library, deleter, viewModelScope, io, onDeleted = { clearSelection() })
+
+    /** Export of the selection to the device's gallery (ADR 0021). */
+    val export = MediaExport(library, exporter, viewModelScope, onExported = ::deselect)
 
     /** Rename and delete of the open folder (ADR 0017, D1). */
     val editor = FolderEditor(library, viewModelScope, io)
@@ -163,10 +171,17 @@ class GalleryViewModel(
         selected.value = emptySet()
     }
 
+    private fun deselect(ids: Set<String>) {
+        selected.value = selected.value - ids
+    }
+
     fun moveSelection() = mover.open(selection.value)
 
     /** Opens the confirmation for the whole selection (ADR 0018, D2/D3). */
     fun deleteSelection() = deletion.request(selection.value)
+
+    /** Opens the export confirmation for the whole selection (ADR 0021, E3). */
+    fun exportSelection() = export.request(selection.value)
 
     private fun pages(order: SortOrder): Flow<PagingData<GalleryEntry>> {
         val sources = InvalidatingPagingSourceFactory { MediaPagingSource(library.current(), order, scope) }
@@ -198,6 +213,7 @@ class GalleryViewModel(
                         container.mediaLibrary,
                         container.galleryOrder,
                         container.mediaDeleter,
+                        container.exporter,
                         notices = container.deletionNotices,
                     )
                 }
@@ -212,6 +228,7 @@ class GalleryViewModel(
                         container.mediaLibrary,
                         container.galleryOrder,
                         container.mediaDeleter,
+                        container.exporter,
                         scope,
                         container.deletionNotices,
                     )

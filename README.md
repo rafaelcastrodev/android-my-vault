@@ -3,13 +3,18 @@
 Galeria privada de fotos e vídeos para Android, com criptografia em repouso,
 offline e sem backup. Uso pessoal, um aparelho.
 
-**Estado:** versão 1.0.0 (`versionCode` 2) concluída.
+**Estado:** versão 1.1.0 (`versionCode` 3) concluída. Ela acrescenta a
+exportação para a galeria: na seleção, no visualizador ou no player, o usuário
+devolve as mídias escolhidas ao aparelho, em `Pictures/Exportados` e
+`Movies/Exportados`, e decide se elas continuam no Vault
+([ADR 0021](docs/adr/0021-export-to-gallery.md)).
 
 | Documento | Conteúdo |
 |---|---|
 | [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md) | Requisitos, modelo de dados e limites de segurança |
 | [`docs/adr/`](docs/adr/README.md) | Decisões de arquitetura, formatos e medições |
 | [`docs/release.md`](docs/release.md) | Build assinado, guarda da chave e instalação |
+| [`docs/plan-export-and-backup.md`](docs/plan-export-and-backup.md) | Plano vigente: exportação (concluída) e backup (não iniciado) |
 | [`CLAUDE.md`](CLAUDE.md) | Regras de trabalho e ambiente |
 
 ## Requisitos
@@ -69,8 +74,8 @@ Módulo único `app`, pacote `dev.myvault`:
 | `core/database` | Room 3 + SQLCipher, migrações | 0007 |
 | `core/session` | Sessão, bloqueio automático, manutenção pós-desbloqueio | 0009, 0010, 0019 |
 | `core/designsystem` | Tema escuro e componentes | — |
-| `data/*`, `domain/*` | Importação, miniaturas, vídeo, repositórios, casos de uso | 0011–0018, 0020 |
-| `feature/*` | Telas | 0011–0020 |
+| `data/*`, `domain/*` | Importação, exportação, miniaturas, vídeo, repositórios, casos de uso | 0011–0018, 0020, 0021 |
+| `feature/*` | Telas | 0011–0021 |
 
 ## Testes opt-in
 
@@ -150,6 +155,9 @@ Symbols e Material Icons (Apache 2.0).
 - **Sem backup nem recuperação:** desinstalar o app, limpar seus dados,
   resetar o aparelho, esquecer o PIN ou perder as chaves do Keystore torna o
   conteúdo irrecuperável.
+- **A cópia exportada fica fora da proteção do Vault:** não é cifrada, outros
+  apps com acesso a fotos a leem e apps de nuvem podem enviá-la. Durante a
+  exportação, apps com acesso a todos os arquivos leem até a cópia parcial.
 - Não protege contra root, malware com privilégios ou extração física
   avançada.
 - Excluir não garante apagamento físico no flash nem remove cópias do

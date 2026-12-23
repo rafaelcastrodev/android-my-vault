@@ -31,7 +31,8 @@ class MainActivity : ComponentActivity() {
         )
         // The application's image loader (ADR 0013, D1), handed down explicitly to the screens.
         val imageLoader = (application as VaultApplication).container.images.imageLoader
-        setContent { VaultApp(imageLoader) }
+        val exporter = container.exporter
+        setContent { VaultApp(imageLoader, exporter) }
     }
 
     override fun onStart() {

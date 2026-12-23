@@ -6,6 +6,7 @@ import dev.myvault.core.database.entity.MediaItemEntity
 import dev.myvault.core.storage.VaultStorageLayout
 import dev.myvault.data.common.IdGenerator
 import dev.myvault.data.common.nowMillis
+import dev.myvault.domain.model.ContentHash
 import dev.myvault.domain.model.DeletedMedia
 import dev.myvault.domain.model.MediaCursor
 import dev.myvault.domain.model.MediaItem
@@ -209,4 +210,5 @@ internal fun MediaItemEntity.toDomain(): MediaItem =
         height = height,
         encryptionVersion = encryptionVersion,
         status = status,
+        contentSha256 = contentSha256?.let(::ContentHash),
     )

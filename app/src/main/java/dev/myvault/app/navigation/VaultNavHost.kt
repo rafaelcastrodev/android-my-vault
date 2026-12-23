@@ -22,6 +22,8 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import coil3.ImageLoader
+import dev.myvault.data.media.MediaExportGateway
+import dev.myvault.feature.export.ExportStatusHost
 import dev.myvault.feature.folders.FolderContentRoute
 import dev.myvault.feature.folders.FoldersRoute
 import dev.myvault.feature.gallery.GalleryRoute
@@ -36,13 +38,15 @@ object VaultNavTags {
 
 /**
  * Unlocked area: adaptive navigation (bottom bar on compact width, rail otherwise) around a
- * Navigation 3 [NavDisplay] driven by [navigator].
+ * Navigation 3 [NavDisplay] driven by [navigator]. The progress and result of [exporter] are
+ * shown above every route (ADR 0021).
  */
 @Composable
 fun VaultNavHost(
     navigator: VaultNavigator,
     onLock: () -> Unit,
     imageLoader: ImageLoader,
+    exporter: MediaExportGateway,
     modifier: Modifier = Modifier,
 ) {
     val backStack by navigator.backStack.collectAsState()
@@ -124,4 +128,5 @@ fun VaultNavHost(
                 },
         )
     }
+    ExportStatusHost(exporter)
 }

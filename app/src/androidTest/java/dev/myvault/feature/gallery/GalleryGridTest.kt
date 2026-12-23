@@ -142,6 +142,7 @@ class GalleryGridTest {
                             vault.container.mediaLibrary,
                             GalleryOrderStore(),
                             vault.container.mediaDeleter,
+                            vault.container.exporter,
                         ) { ZoneOffset.UTC }
                     }
                 },

@@ -98,8 +98,8 @@ unzip -o -q $APK 'classes*.dex' -d /tmp/vault-dex
 for f in /tmp/vault-dex/classes*.dex; do $BT/dexdump -d $f | grep -c 'Landroid/util/Log;'; done   # 0 em cada
 ```
 
-Esperado: `package: name='br.com.heavygo.maivault' versionCode='2'
-versionName='1.0.0'`, `native-code: 'arm64-v8a'`, "Verified using v3 scheme:
+Esperado: `package: name='br.com.heavygo.maivault' versionCode='3'
+versionName='1.1.0'`, `native-code: 'arm64-v8a'`, "Verified using v3 scheme:
 true", `Signer #1 certificate DN: CN=Vault pessoal` e o SHA-256 do certificado
 igual ao da chave pessoal:
 

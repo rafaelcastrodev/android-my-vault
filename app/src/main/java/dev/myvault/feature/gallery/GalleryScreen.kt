@@ -44,7 +44,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -88,6 +90,9 @@ import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
 import dev.myvault.feature.deletion.DeleteMediaHost
 import dev.myvault.feature.deletion.DeletionNoticesHost
+import dev.myvault.feature.export.ExportConfirmationHost
+import dev.myvault.feature.export.MediaAction
+import dev.myvault.feature.export.MediaActionsMenu
 import dev.myvault.feature.folders.MoveToFolderHost
 import dev.myvault.feature.mediaimport.ImportDialogs
 import dev.myvault.feature.mediaimport.ImportViewModel
@@ -106,6 +111,8 @@ object GalleryTags {
     const val SELECTION_CANCEL = "gallery_selection_cancel"
     const val SELECTION_MOVE = "gallery_selection_move"
     const val SELECTION_DELETE = "gallery_selection_delete"
+    const val SELECTION_MENU = "gallery_selection_menu"
+    const val SELECTION_EXPORT = "gallery_selection_export"
     const val SELECTION_TITLE = "gallery_selection_title"
     const val SELECTED_MARK = "gallery_selected_mark"
 
@@ -175,11 +182,13 @@ fun GalleryRoute(
                 onClear = viewModel::clearSelection,
                 onMove = viewModel::moveSelection,
                 onDelete = viewModel::deleteSelection,
+                onExport = viewModel::exportSelection,
             ),
         snackbar = snackbar,
     )
     MoveToFolderHost(viewModel.mover, snackbar)
     DeleteMediaHost(viewModel.deletion, snackbar)
+    ExportConfirmationHost(viewModel.export)
     DeletionNoticesHost(viewModel.notices, snackbar)
     ImportDialogs(
         state = importState,
@@ -208,7 +217,8 @@ private fun KeepScreenOnWhile(active: Boolean) {
 /**
  * Multi-selection of the grid (ADR 0017, D3): long press starts it, a tap
  * toggles while it is active, back or cancel leaves it; [onMove] opens the
- * folder sheet and [onDelete] the deletion confirmation (ADR 0018, D3).
+ * folder sheet, [onDelete] the deletion confirmation (ADR 0018, D3) and
+ * [onExport] the export confirmation (ADR 0021).
  * The ids are held by the ViewModel, in memory only.
  */
 class GallerySelection(
@@ -218,6 +228,7 @@ class GallerySelection(
     val onClear: () -> Unit,
     val onMove: () -> Unit,
     val onDelete: () -> Unit = {},
+    val onExport: () -> Unit = {},
 ) {
     val active: Boolean get() = selected.isNotEmpty()
 
@@ -336,9 +347,13 @@ fun GalleryScreen(
     }
 }
 
-/** Replaces the top bar while selecting: cancel, count, "Mover" (ADR 0017, D3) and "Excluir" (ADR 0018, D3). */
+/**
+ * Replaces the top bar while selecting: cancel, count, "Mover" (ADR 0017, D3), "Excluir"
+ * (ADR 0018, D3) and a menu with "Exportar" (ADR 0021).
+ */
 @Composable
 private fun SelectionTopBar(selection: GallerySelection) {
+    var menu by remember { mutableStateOf(false) }
     val count = selection.selected.size
     VaultTopBar(
         title = pluralStringResource(R.plurals.selection_count, count, count),
@@ -358,6 +373,19 @@ private fun SelectionTopBar(selection: GallerySelection) {
             TextButton(onClick = selection.onDelete, modifier = Modifier.testTag(GalleryTags.SELECTION_DELETE)) {
                 Text(stringResource(R.string.selection_delete))
             }
+            MediaActionsMenu(
+                expanded = menu,
+                onExpandedChange = { menu = it },
+                actions =
+                    listOf(
+                        MediaAction(
+                            label = stringResource(R.string.export_action),
+                            tag = GalleryTags.SELECTION_EXPORT,
+                            onClick = selection.onExport,
+                        ),
+                    ),
+                modifier = Modifier.testTag(GalleryTags.SELECTION_MENU),
+            )
         },
     )
 }

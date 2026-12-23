@@ -229,6 +229,8 @@ class FolderFlowTest {
         compose.waitForTag(GalleryTags.media(ids[2]))
         compose.onNodeWithTag(GalleryTags.media(ids[2])).performClick()
         compose.waitForTag(ViewerTags.IMAGE)
+        compose.onNodeWithTag(ViewerTags.MENU).performClick()
+        compose.waitForTag(ViewerTags.MOVE)
         compose.onNodeWithTag(ViewerTags.MOVE).performClick()
         compose.waitForTag(MoveSheetTags.folder(folder.id))
         compose.onNodeWithTag(MoveSheetTags.folder(folder.id)).performClick()

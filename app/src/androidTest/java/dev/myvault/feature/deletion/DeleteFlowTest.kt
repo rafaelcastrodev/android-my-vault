@@ -146,6 +146,15 @@ class DeleteFlowTest {
     private fun waitForNoNode(matcher: SemanticsMatcher) =
         compose.waitUntil(10_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isEmpty() }
 
+    private fun chooseInMenu(
+        menu: String,
+        action: String,
+    ) {
+        compose.onNodeWithTag(menu).performClick()
+        compose.waitForTag(action)
+        compose.onNodeWithTag(action).performClick()
+    }
+
     /** The confirmation is a separate window; it must carry FLAG_SECURE (ADR 0009, D1; ADR 0018, D2). */
     private fun assertDialogWindowIsSecure() {
         compose.runOnUiThread {
@@ -237,7 +246,7 @@ class DeleteFlowTest {
         compose.waitForTag(ViewerTags.IMAGE, 20_000)
         compose.onNodeWithTag(ViewerTags.NEXT).assertIsEnabled()
 
-        compose.onNodeWithTag(ViewerTags.DELETE).performClick()
+        chooseInMenu(ViewerTags.MENU, ViewerTags.DELETE)
         compose.waitForTag(DeleteMediaTags.DIALOG)
         compose.onNode(hasText("Excluir esta mídia?")).assertExists()
         assertDialogWindowIsSecure()
@@ -252,7 +261,7 @@ class DeleteFlowTest {
         assertGone(items[1])
 
         // The last of the order was deleted: the previous photo follows.
-        compose.onNodeWithTag(ViewerTags.DELETE).performClick()
+        chooseInMenu(ViewerTags.MENU, ViewerTags.DELETE)
         compose.waitForTag(DeleteMediaTags.CONFIRM)
         compose.onNodeWithTag(DeleteMediaTags.CONFIRM).performClick()
         compose.waitUntil(20_000) {
@@ -263,7 +272,7 @@ class DeleteFlowTest {
         compose.onNodeWithTag(ViewerTags.NEXT).assertIsNotEnabled()
 
         // No photo left: the viewer closes and the grid shows the result.
-        compose.onNodeWithTag(ViewerTags.DELETE).performClick()
+        chooseInMenu(ViewerTags.MENU, ViewerTags.DELETE)
         compose.waitForTag(DeleteMediaTags.CONFIRM)
         compose.onNodeWithTag(DeleteMediaTags.CONFIRM).performClick()
         compose.waitForTag(StatusStateTags.EMPTY)
@@ -285,12 +294,12 @@ class DeleteFlowTest {
 
         // The controls hide while playing; a tap outside the center shows them again.
         compose.waitUntil(10_000) {
-            if (compose.onAllNodes(hasTestTag(PlayerTags.DELETE)).fetchSemanticsNodes().isEmpty()) {
+            if (compose.onAllNodes(hasTestTag(PlayerTags.MENU)).fetchSemanticsNodes().isEmpty()) {
                 compose.onNodeWithTag(PlayerTags.SURFACE).performTouchInput { click(percentOffset(0.1f, 0.5f)) }
             }
-            compose.onAllNodes(hasTestTag(PlayerTags.DELETE)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasTestTag(PlayerTags.MENU)).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag(PlayerTags.DELETE).performClick()
+        chooseInMenu(PlayerTags.MENU, PlayerTags.DELETE)
         compose.waitForTag(DeleteMediaTags.DIALOG)
         compose.onNode(hasText("Excluir esta mídia?")).assertExists()
         compose.onNodeWithTag(DeleteMediaTags.CONFIRM).performClick()

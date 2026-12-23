@@ -61,6 +61,10 @@ import dev.myvault.data.video.VideoRef
 import dev.myvault.feature.deletion.DeleteMediaHost
 import dev.myvault.feature.deletion.DeleteMediaViewModel
 import dev.myvault.feature.deletion.deleteMessageText
+import dev.myvault.feature.export.ExportConfirmationHost
+import dev.myvault.feature.export.ExportMediaViewModel
+import dev.myvault.feature.export.MediaAction
+import dev.myvault.feature.export.MediaActionsMenu
 import dev.myvault.feature.folders.MoveToFolderHost
 import dev.myvault.feature.folders.MoveToFolderViewModel
 import kotlinx.coroutines.Dispatchers
@@ -73,8 +77,10 @@ object PlayerTags {
     const val SURFACE = "player_surface"
     const val CLOSE = "player_close"
     const val LOCK = "player_lock"
+    const val MENU = "player_menu"
     const val MOVE = "player_move"
     const val DELETE = "player_delete"
+    const val EXPORT = "player_export"
     const val PLAY_PAUSE = "player_play_pause"
     const val MUTE = "player_mute"
     const val FULLSCREEN = "player_fullscreen"
@@ -93,6 +99,8 @@ object PlayerTags {
  * the screen stays on during playback (no wake lock). "Excluir" pauses,
  * asks and deletes the video permanently (ADR 0018, D3); once deleted the
  * player is released, the route closes and the grid shows the result.
+ * "Exportar" also pauses (ADR 0021); if the video was removed from the
+ * vault afterwards, the route closes.
  */
 @Composable
 fun PlayerRoute(
@@ -109,6 +117,9 @@ fun PlayerRoute(
         )
     val moveModel: MoveToFolderViewModel = viewModel(factory = MoveToFolderViewModel.Factory)
     val deleteModel: DeleteMediaViewModel = viewModel(factory = DeleteMediaViewModel.Factory)
+    val exportModel: ExportMediaViewModel = viewModel(factory = ExportMediaViewModel.Factory)
+    val removedIds by exportModel.removedIds.collectAsState()
+    val removed = video.id in removedIds
     val snackbar = remember { SnackbarHostState() }
     val state by model.state.collectAsState()
     val deleting by deleteModel.deletion.busy.collectAsState()
@@ -126,14 +137,23 @@ fun PlayerRoute(
         }
         deleteModel.deletion.consumeOutcome()
     }
+    LaunchedEffect(removed) {
+        // Closed already: the route is only fading out.
+        if (removed && !model.isClosed) {
+            model.close()
+            onClose()
+        }
+    }
     var chrome by rememberSaveable(stateSaver = PlayerChrome.Saver) { mutableStateOf(PlayerChrome()) }
     var touching by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     val player = state.player?.takeIf { state.failure == null }
     val playing = player?.let { rememberIsPlaying(it) } ?: false
     if (player != null) OnPlayRequested(player) { chrome = chrome.playRequested() }
     // Real-time main dispatcher, like the Media3 observers (PlayerStates.kt): not the composition's effect clock.
-    LaunchedEffect(chrome, playing, touching) {
-        if (chrome.autoHides(playing, touching)) {
+    // The menu is another window and its touches are not seen here: open counts as touching.
+    LaunchedEffect(chrome, playing, touching, menu) {
+        if (chrome.autoHides(playing, touching || menu)) {
             withContext(Dispatchers.Main.immediate) {
                 delay(PlayerChrome.AUTO_HIDE_MS)
                 chrome = chrome.autoHidden()
@@ -174,12 +194,19 @@ fun PlayerRoute(
             deleteModel.deletion.request(setOf(video.id))
         },
         deleting = deleting,
+        onExport = {
+            player?.pause()
+            exportModel.export.request(setOf(video.id))
+        },
+        menu = menu,
+        onMenuChange = { menu = it },
     )
     Box(Modifier.fillMaxSize()) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
     }
     MoveToFolderHost(moveModel.mover, snackbar)
     DeleteMediaHost(deleteModel.deletion, snackbar, showOutcome = false)
+    ExportConfirmationHost(exportModel.export)
 }
 
 @Composable
@@ -197,6 +224,9 @@ fun PlayerScreen(
     onMove: () -> Unit = {},
     onDelete: () -> Unit = {},
     deleting: Boolean = false,
+    onExport: () -> Unit = {},
+    menu: Boolean = false,
+    onMenuChange: (Boolean) -> Unit = {},
 ) {
     val touchingChange by rememberUpdatedState(onTouchingChange)
     Box(
@@ -223,7 +253,31 @@ fun PlayerScreen(
         val overlay = chrome.overlayVisible(playable)
         if (playable) VideoContent(player, chrome, playing, onTapCenter, onTapOutsideCenter)
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            if (overlay) TopActions(onClose, onLock, onMove, onDelete, deleting)
+            if (overlay) {
+                TopActions(onClose, onLock) {
+                    MediaActionsMenu(
+                        expanded = menu,
+                        onExpandedChange = onMenuChange,
+                        actions =
+                            listOf(
+                                MediaAction(stringResource(R.string.move_to_folder), PlayerTags.MOVE, onClick = onMove),
+                                MediaAction(
+                                    label = stringResource(R.string.export_action),
+                                    tag = PlayerTags.EXPORT,
+                                    onClick = onExport,
+                                ),
+                                MediaAction(
+                                    label = stringResource(R.string.delete_media_action),
+                                    tag = PlayerTags.DELETE,
+                                    enabled = !deleting,
+                                    onClick = onDelete,
+                                ),
+                            ),
+                        modifier = Modifier.testTag(PlayerTags.MENU),
+                        tint = Color.White,
+                    )
+                }
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     state.failure == VideoFailure.UNSUPPORTED -> {
@@ -263,9 +317,7 @@ fun PlayerScreen(
 private fun TopActions(
     onClose: () -> Unit,
     onLock: () -> Unit,
-    onMove: () -> Unit,
-    onDelete: () -> Unit,
-    deleting: Boolean,
+    menu: @Composable () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onClose, modifier = Modifier.testTag(PlayerTags.CLOSE)) {
@@ -276,15 +328,10 @@ private fun TopActions(
             )
         }
         Box(Modifier.weight(1f))
-        TextButton(onClick = onMove, modifier = Modifier.testTag(PlayerTags.MOVE)) {
-            Text(stringResource(R.string.move_to_folder))
-        }
-        TextButton(onClick = onDelete, enabled = !deleting, modifier = Modifier.testTag(PlayerTags.DELETE)) {
-            Text(stringResource(R.string.delete_media_action))
-        }
         TextButton(onClick = onLock, modifier = Modifier.testTag(PlayerTags.LOCK)) {
             Text(stringResource(R.string.action_lock))
         }
+        menu()
     }
 }
 

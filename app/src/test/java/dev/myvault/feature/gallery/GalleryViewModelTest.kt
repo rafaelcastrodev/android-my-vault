@@ -2,6 +2,7 @@ package dev.myvault.feature.gallery
 
 import androidx.paging.testing.ErrorRecovery
 import androidx.paging.testing.asSnapshot
+import dev.myvault.data.media.FakeExportGateway
 import dev.myvault.data.media.FakeMediaLibrary
 import dev.myvault.data.media.InMemoryMediaRepository
 import dev.myvault.data.media.TestDeleter
@@ -33,10 +34,20 @@ class GalleryViewModelTest {
     private val orders = GalleryOrderStore()
     private val deletion = TestDeleter()
 
-    private fun viewModel(zone: ZoneId = ZoneOffset.UTC) = GalleryViewModel(library, orders, deletion.deleter) { zone }
+    private fun viewModel(zone: ZoneId = ZoneOffset.UTC) =
+        GalleryViewModel(library, orders, deletion.deleter, FakeExportGateway()) {
+            zone
+        }
 
     private fun scoped(scope: MediaScope) =
-        GalleryViewModel(library, orders, deletion.deleter, scope, io = main.dispatcher) { ZoneOffset.UTC }
+        GalleryViewModel(
+            library,
+            orders,
+            deletion.deleter,
+            FakeExportGateway(),
+            scope,
+            io = main.dispatcher,
+        ) { ZoneOffset.UTC }
 
     private fun seedFolders() {
         library.folders.put("f-trip", "Viagem")

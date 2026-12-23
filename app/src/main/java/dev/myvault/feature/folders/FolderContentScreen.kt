@@ -26,6 +26,7 @@ import dev.myvault.domain.model.MediaScope
 import dev.myvault.domain.model.SortOrder
 import dev.myvault.feature.deletion.DeleteMediaHost
 import dev.myvault.feature.deletion.DeletionNoticesHost
+import dev.myvault.feature.export.ExportConfirmationHost
 import dev.myvault.feature.gallery.GalleryScreen
 import dev.myvault.feature.gallery.GallerySelection
 import dev.myvault.feature.gallery.GalleryViewModel
@@ -106,6 +107,7 @@ fun FolderContentRoute(
                 onClear = viewModel::clearSelection,
                 onMove = viewModel::moveSelection,
                 onDelete = viewModel::deleteSelection,
+                onExport = viewModel::exportSelection,
             ),
         snackbar = snackbar,
         emptyTitle = stringResource(R.string.folder_empty_title),
@@ -114,6 +116,7 @@ fun FolderContentRoute(
     FolderEditorDialogs(viewModel.editor, snackbar)
     MoveToFolderHost(viewModel.mover, snackbar)
     DeleteMediaHost(viewModel.deletion, snackbar)
+    ExportConfirmationHost(viewModel.export)
     DeletionNoticesHost(viewModel.notices, snackbar)
 }
 

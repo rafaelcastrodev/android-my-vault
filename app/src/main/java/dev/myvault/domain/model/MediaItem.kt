@@ -1,5 +1,6 @@
 package dev.myvault.domain.model
 
+import java.security.MessageDigest
 import java.time.Instant
 
 enum class MediaKind { IMAGE, VIDEO }
@@ -25,9 +26,26 @@ data class MediaItem(
     val height: Int?,
     val encryptionVersion: Int,
     val status: MediaStatus,
+    /** Plaintext SHA-256 checked by the export (ADR 0021); `null` for rows that came from schema v1. */
+    val contentSha256: ContentHash? = null,
 ) {
     /** Gallery ordering date: original date when known, import date otherwise. */
     val sortDate: Instant get() = originalDate ?: importedAt
+}
+
+/** SHA-256 of a plaintext, compared by value; [toString] never shows it. */
+class ContentHash(
+    bytes: ByteArray,
+) {
+    private val value = bytes.copyOf()
+
+    fun matches(other: ByteArray): Boolean = MessageDigest.isEqual(value, other)
+
+    override fun equals(other: Any?): Boolean = other is ContentHash && matches(other.value)
+
+    override fun hashCode(): Int = value.contentHashCode()
+
+    override fun toString(): String = "ContentHash"
 }
 
 /**

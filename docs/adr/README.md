@@ -31,3 +31,4 @@ no histórico do git (commit `2c3b149`).
 | [0018](0018-vault-item-deletion.md) | Exclusão de itens do Vault e manutenção | Aceita | — |
 | [0019](0019-settings-hardening-and-privacy.md) | Configurações, hardening e privacidade | Aceita | Substitui a D2 do ADR 0009 |
 | [0020](0020-integration-performance-and-release.md) | Lote, robustez, desempenho e release pessoal | Aceita | — |
+| [0021](0021-export-to-gallery.md) | Exportar para a galeria | Aceita | Exceção à regra de armazenamento (spec 2.1) |

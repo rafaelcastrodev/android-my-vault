@@ -3,7 +3,9 @@
 Galeria privada Android (fotos/vídeos) com criptografia em repouso, uso pessoal,
 um aparelho, offline, sem nuvem/backup. Requisitos e limites:
 `SPEC_Vault_Android.md`. Decisões de arquitetura e segurança: `docs/adr/`.
-A versão 1.0.0 (plano M0–M15) está concluída.
+Versões concluídas: 1.0.0 (plano M0–M15) e 1.1.0 (exportação para a galeria,
+Atividade 1 de `docs/plan-export-and-backup.md`). A Atividade 2 (backup) não foi
+iniciada.
 
 ## Antes de qualquer alteração
 
@@ -23,7 +25,9 @@ A versão 1.0.0 (plano M0–M15) está concluída.
 - Nunca apagar o original antes da cópia criptografada ser validada.
 - Nunca gravar conteúdo descriptografado em armazenamento público, MediaStore,
   cache compartilhado ou externo; nenhum arquivo temporário descriptografado
-  permanente.
+  permanente. Única exceção (ADR 0021): a exportação pedida e confirmada pelo
+  usuário grava os itens escolhidos direto no MediaStore. Nenhum outro destino,
+  cópia intermediária ou temporário descriptografado é permitido.
 - Nunca adicionar permissão `INTERNET`, analytics, anúncios, SDK de
   rastreamento ou backend. Verificar o manifesto mesclado
   (`app/build/intermediates/merged_manifests/`) após adicionar dependências.

@@ -1,6 +1,7 @@
 package dev.myvault
 
 import android.net.Uri
+import android.os.Bundle
 import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
@@ -40,7 +41,8 @@ import java.util.UUID
  * the app (data directory, caches, external app directories) holds bytes of
  * either original, every new file lives in the vault's object/thumbnail
  * directories or is the encrypted database, `tmp/` is empty and nothing was
- * contributed to MediaStore.
+ * contributed to MediaStore, pending items included. The only code that
+ * writes there is the export (ADR 0021), which this test never asks for.
  */
 @RunWith(AndroidJUnit4::class)
 class PrivacyScanTest {
@@ -128,6 +130,19 @@ class PrivacyScanTest {
         return -1
     }
 
+    /** Items of this app in MediaStore; [pending] says how `IS_PENDING` rows are matched. */
+    private fun contributed(pending: Int): Int {
+        val query = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_PENDING, pending) }
+        return checkNotNull(
+            context.contentResolver.query(
+                MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                arrayOf(MediaStore.MediaColumns._ID),
+                query,
+                null,
+            ),
+        ).use { it.count }
+    }
+
     @Test
     fun importViewAndPlayLeaveNoPlaintextAndNoStrayFile() {
         compose.waitForTag(StatusStateTags.EMPTY)
@@ -181,16 +196,8 @@ class PrivacyScanTest {
         val holding = after.filter { path -> File(path).let { it.canRead() && it.containsAny(secrets) } }
         assertEquals(emptyList<String>(), holding)
 
-        val contributed =
-            context.contentResolver
-                .query(
-                    MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
-                    arrayOf(MediaStore.MediaColumns._ID),
-                    null,
-                    null,
-                    null,
-                )?.use { it.count } ?: 0
-        assertEquals(0, contributed)
+        assertEquals(0, contributed(MediaStore.MATCH_INCLUDE))
+        assertEquals(0, contributed(MediaStore.MATCH_ONLY))
         assertTrue(context.cacheDir.walkTopDown().none { it.isFile && it.canonicalPath !in before })
     }
 }

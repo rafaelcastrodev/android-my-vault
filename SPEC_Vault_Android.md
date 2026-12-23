@@ -2,7 +2,7 @@
 
 **Versão:** 1.1\
 **Data:** 17/12/2026 (revisada em 23/12/2026)\
-**Status:** requisitos e limites vigentes; versão 1.0.0 implementada\
+**Status:** requisitos e limites vigentes; versão 1.1.0 implementada\
 **Plataforma:** Android\
 **Perfil de uso:** aplicativo pessoal, um único
 aparelho, sem nuvem e sem backup.
@@ -62,6 +62,11 @@ A cópia operacional de cada mídia deve residir no diretório privado
 interno do aplicativo, em formato criptografado. Não armazenar originais
 descriptografados em diretórios públicos, MediaStore, Downloads, cache
 compartilhado ou armazenamento externo.
+
+Única exceção (ADR 0021): a exportação pedida e confirmada pelo usuário
+(RF-12) grava os itens escolhidos direto no MediaStore, sem cópia
+intermediária nem outro destino. A cópia publicada fica fora da proteção
+do Vault.
 
 ### 2.2 Limite da exclusão do original
 
@@ -129,8 +134,9 @@ necessária ao usuário.
 -   Limpar buffers e recursos em memória quando possível, reconhecendo
     que a linguagem/runtime não garante apagamento perfeito de todas as
     cópias em RAM.
--   Não expor arquivos por `FileProvider` ou URI compartilhável, exceto
-    se uma futura funcionalidade de exportação explícita for aprovada.
+-   Não expor arquivos por `FileProvider` ou URI compartilhável. A
+    exportação explícita (RF-12, ADR 0021) usa só o MediaStore e não
+    entrega URI a outros apps.
 
 ------------------------------------------------------------------------
 
@@ -329,6 +335,25 @@ Extrair módulos Gradle separados apenas quando houver benefício claro.
     caminhos internos.
 -   Exibir aviso sobre perda definitiva de dados em caso de
     desinstalação, perda de chave ou dano ao aparelho.
+
+### RF-12 --- Exportação para a galeria
+
+Decisões no ADR 0021.
+
+-   Exportar uma ou várias mídias para a galeria do aparelho, a partir da
+    seleção, do visualizador ou do player.
+-   Pedir confirmação com a contagem, a escolha entre manter (padrão) ou
+    remover do Vault, o aviso de que outros apps verão a mídia e apps de
+    nuvem podem enviá-la, e o aviso sobre a data.
+-   Gravar em `Pictures/Exportados` e `Movies/Exportados`, sem alterar os
+    bytes e sem permissão nova.
+-   Manter o item pendente até tamanho e SHA-256 conferirem; só então
+    publicar. Falha ou cancelamento apaga o item pendente.
+-   Remover do Vault só no fim do lote e só os itens cuja cópia publicada
+    passa numa nova conferência. Lote interrompido não remove nada.
+-   Cancelar a exportação quando o Vault bloquear.
+-   Mostrar progresso, permitir cancelar e apresentar o resultado do lote
+    com os motivos de falha.
 
 ------------------------------------------------------------------------
 
@@ -554,14 +579,14 @@ podem ter semânticas diferentes.
 -   Foto em tela cheia.
 -   Zoom/pan.
 -   Navegação anterior/próxima.
--   Ações de mover para pasta e excluir.
+-   Ações de mover para pasta, exportar e excluir.
 -   Evitar exibir nome original por padrão.
 
 ### 9.5 Player
 
 -   Reprodução inline/tela cheia.
 -   Controles padrão.
--   Ações de mover para pasta e excluir.
+-   Ações de mover para pasta, exportar e excluir.
 -   Encerrar reprodução e liberar fonte ao sair.
 
 ### 9.6 Importação

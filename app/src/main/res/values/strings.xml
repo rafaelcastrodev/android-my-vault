@@ -351,4 +351,65 @@
     <item quantity="other">%1$d originais continuam no aparelho (motivo em cada mídia).</item>
     <item quantity="many">%1$d originais continuam no aparelho (motivo em cada mídia).</item>
   </plurals>
+  <!-- Export to the device's gallery (ADR 0021) -->
+  <string name="media_actions_menu">Mais ações</string>
+  <string name="export_action">Exportar</string>
+  <string name="export_date_note">Mídias sem data nos próprios metadados podem aparecer na galeria com a data da exportação.</string>
+  <string name="export_keep">Manter no Vault</string>
+  <string name="export_remove">Remover do Vault depois de exportar</string>
+  <string name="export_remove_note">Só saem do Vault as mídias com a cópia conferida. A remoção não pode ser desfeita.</string>
+  <string name="export_progress_title">Exportando</string>
+  <string name="export_item_progress">Mídia %1$d de %2$d</string>
+  <string name="export_progress_percent">%1$d%%</string>
+  <string name="export_phase_copying">Copiando para a galeria…</string>
+  <string name="export_phase_verifying">Conferindo a cópia…</string>
+  <string name="export_phase_removing">Removendo do Vault…</string>
+  <string name="export_result_done">Exportação concluída</string>
+  <string name="export_result_partial">Exportação concluída com falhas</string>
+  <string name="export_result_none">Nada foi exportado</string>
+  <string name="export_result_cancelled">Exportação cancelada</string>
+  <string name="export_result_locked">Exportação interrompida</string>
+  <string name="export_failure_line">%1$s: %2$s</string>
+  <string name="export_failed_unreadable">a cópia no Vault não pôde ser lida.</string>
+  <string name="export_failed_type">a galeria do aparelho não aceita este tipo de arquivo.</string>
+  <string name="export_failed_space">não há espaço livre suficiente no aparelho.</string>
+  <string name="export_failed_validation">a cópia não passou na conferência e foi descartada.</string>
+  <string name="export_failed_gallery">não foi possível gravar na galeria do aparelho.</string>
+  <string name="export_failed_generic">ocorreu um erro.</string>
+  <string name="export_stop_cancelled">a exportação foi cancelada.</string>
+  <string name="export_stop_locked">o Vault foi bloqueado.</string>
+  <string name="export_vault_unchanged">Nada foi removido do Vault.</string>
+  <string name="export_vault_import_busy">Nada foi removido do Vault, porque há uma importação em andamento ou com o resultado aberto. As cópias já estão na galeria.</string>
+  <string name="export_vault_failed">Não foi possível remover do Vault. As cópias já estão na galeria.</string>
+  <string name="export_vault_files_pending">Alguns arquivos do Vault serão apagados depois.</string>
+  <plurals name="export_title">
+    <item quantity="one">Exportar esta mídia?</item>
+    <item quantity="many">Exportar %1$d mídias?</item>
+    <item quantity="other">Exportar %1$d mídias?</item>
+  </plurals>
+  <plurals name="export_message">
+    <item quantity="one">A cópia vai sem criptografia para a pasta Exportados da galeria. Outros apps poderão vê-la, e apps de nuvem podem enviá-la.</item>
+    <item quantity="many">As cópias vão sem criptografia para a pasta Exportados da galeria. Outros apps poderão vê-las, e apps de nuvem podem enviá-las.</item>
+    <item quantity="other">As cópias vão sem criptografia para a pasta Exportados da galeria. Outros apps poderão vê-las, e apps de nuvem podem enviá-las.</item>
+  </plurals>
+  <plurals name="export_done">
+    <item quantity="one">%1$d mídia exportada para a pasta Exportados da galeria.</item>
+    <item quantity="many">%1$d mídias exportadas para a pasta Exportados da galeria.</item>
+    <item quantity="other">%1$d mídias exportadas para a pasta Exportados da galeria.</item>
+  </plurals>
+  <plurals name="export_not_exported">
+    <item quantity="one">%1$d não exportada</item>
+    <item quantity="many">%1$d não exportadas</item>
+    <item quantity="other">%1$d não exportadas</item>
+  </plurals>
+  <plurals name="export_vault_removed">
+    <item quantity="one">%1$d mídia removida do Vault.</item>
+    <item quantity="many">%1$d mídias removidas do Vault.</item>
+    <item quantity="other">%1$d mídias removidas do Vault.</item>
+  </plurals>
+  <plurals name="export_vault_unconfirmed">
+    <item quantity="one">%1$d mídia continua no Vault: a cópia na galeria não foi confirmada.</item>
+    <item quantity="many">%1$d mídias continuam no Vault: as cópias na galeria não foram confirmadas.</item>
+    <item quantity="other">%1$d mídias continuam no Vault: as cópias na galeria não foram confirmadas.</item>
+  </plurals>
 </resources>
