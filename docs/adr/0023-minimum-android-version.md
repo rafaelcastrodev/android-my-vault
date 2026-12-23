@@ -54,5 +54,11 @@ as versões. Permissões, esquema do banco e formato cifrado não mudam.
   do app de debug de abrir janelas em segundo plano.
 - **Não verificado:** Photo Picker e desbloqueio por biometria (exigem uma
   pessoa), `ScreenOffLockTest` (opcional) no Android 11, e qualquer execução
-  no Android 12 e 13. A suíte não foi repetida no aparelho de referência
-  depois desta mudança.
+  no Android 12 e 13.
+
+## Resultados (moto g86 5G, Android 17, 2026-12-23)
+
+- 1.1.1 instalada por cima da 1.1.0 com `install -r`; o app abre.
+- Instrumentados: 207 testes, 193 aprovados, 14 ignorados, nenhuma falha. A
+  primeira execução do grupo de interface foi interrompida pela queda da
+  sessão do `adb` no teste 33 de 69 e repetida inteira.
