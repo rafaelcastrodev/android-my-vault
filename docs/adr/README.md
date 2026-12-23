@@ -4,6 +4,11 @@ Formato: contexto, opções, decisão, consequências. Status possíveis:
 **Proposta** (aguarda aprovação), **Aceita**, **Substituída por NNNN**.
 Decisões aceitas só mudam com um novo ADR que explique o motivo (regra 17 da spec).
 
+Os ADRs são o registro da época em que foram escritos. Referências a
+milestones (M0–M15), à seção 10 da spec, a `docs/navigation.md` e a
+`docs/privacy-checklist.md` apontam para o plano da versão 1.0.0, disponível
+no histórico do git (commit `2c3b149`).
+
 | ADR | Título | Status | Bloqueia |
 |---|---|---|---|
 | [0001](0001-platform-and-build.md) | Plataforma, SDKs e build | Aceita | — |

@@ -1,23 +1,24 @@
 # Vault Android — instruções do projeto
 
 Galeria privada Android (fotos/vídeos) com criptografia em repouso, uso pessoal,
-um aparelho, offline, sem nuvem/backup. A fonte da verdade é
-`SPEC_Vault_Android.md` (o template da seção 12 da spec cita `SPEC.md`: é o
-mesmo arquivo).
+um aparelho, offline, sem nuvem/backup. Requisitos e limites:
+`SPEC_Vault_Android.md`. Decisões de arquitetura e segurança: `docs/adr/`.
+A versão 1.0.0 (plano M0–M15) está concluída.
 
 ## Antes de qualquer alteração
 
-1. Ler `SPEC_Vault_Android.md`, `README.md` (quando existir) e os ADRs em
-   `docs/adr/` (quando existirem).
-2. Identificar o milestone em andamento (seção 10 da spec). Trabalhar somente
-   nele; não antecipar funcionalidades de milestones futuros.
+1. Ler `README.md`, `SPEC_Vault_Android.md` e os ADRs da área afetada (índice
+   em `docs/adr/README.md`; a tabela "Estrutura" do README liga pacotes a
+   ADRs).
+2. Trabalhar somente no escopo pedido ou na etapa em andamento do plano
+   vigente; não antecipar etapas futuras.
 3. Antes de codificar: resumir objetivo, arquivos a criar/alterar e riscos.
 4. Decisão de segurança ou arquitetura não especificada (ou que altere um ADR):
    apresentar opções com recomendação e **aguardar aprovação**. Esta regra
    prevalece sobre a regra de autonomia do workspace para esse tipo de decisão;
-   o restante do milestone segue autônomo.
+   o restante segue autônomo. Decisão aprovada vira ADR novo, com o motivo.
 
-## Regras invioláveis (seção 12 da spec)
+## Regras invioláveis
 
 - Nunca apagar o original antes da cópia criptografada ser validada.
 - Nunca gravar conteúdo descriptografado em armazenamento público, MediaStore,
@@ -35,7 +36,8 @@ mesmo arquivo).
 - Nenhum nome de arquivo, caminho, URI, metadado privado, conteúdo, chave ou
   PIN em logs, notificações, clipboard ou intents.
 - Manter migrações Room e compatibilidade do formato criptográfico versionado.
-- Não mascarar nem remover testes para fazer o build passar.
+- Escrever testes junto com cada funcionalidade; não mascarar nem remover
+  testes para fazer o build passar.
 
 ## Stack
 
@@ -52,9 +54,10 @@ antes de fixar versões.
   testes e configs: inglês.
 - Strings de UI: português brasileiro, em `res/values/strings.xml`.
 - Tema escuro por padrão.
-- Commits: Conventional Commits, um commit por milestone, na branch `main`.
-- Ao concluir um milestone: relatório com implementado, arquivos alterados,
-  testes executados e resultados, limitações conhecidas, próximo milestone.
+- Commits: Conventional Commits, um commit por etapa concluída, na branch
+  `main`.
+- Ao concluir uma etapa: relatório com implementado, arquivos alterados,
+  testes executados e resultados, limitações conhecidas, próxima etapa.
   Atualizar `README.md`/spec/ADRs quando uma decisão mudar.
 
 ## Ambiente

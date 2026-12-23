@@ -1,23 +1,22 @@
 # Instructions for coding agents
 
 Read and follow [`CLAUDE.md`](CLAUDE.md), [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md),
-[`README.md`](README.md), and every ADR in [`docs/adr/`](docs/adr/README.md)
-before changing this project. `SPEC.md` in the prompt template means
-`SPEC_Vault_Android.md`.
+[`README.md`](README.md), and the ADRs of the affected area in
+[`docs/adr/`](docs/adr/README.md) before changing this project.
 
-Work only on the requested milestone. Present options and a recommendation
+Work only on the requested scope. Present options and a recommendation
 for unspecified architecture or security decisions, and wait for the user's
 approval before implementing those decisions, as required by `CLAUDE.md`.
 
 Stay on `main`; do not create another branch without permission. Use
-Conventional Commits, one per completed milestone, without AI coauthorship.
+Conventional Commits, one per completed step, without AI coauthorship.
 Use a neutral tone. Code, comments, configuration, and commits are in English;
 UI strings are in Brazilian Portuguese in `res/values/strings.xml`.
 
 ## Windows environment
 
-The environment section of `CLAUDE.md` describes the previous Linux machine.
-Discover the actual Windows JDK and SDK locations; do not reuse Linux paths.
+The environment section of `CLAUDE.md` describes the Linux machine. On Windows,
+discover the actual Windows JDK and SDK locations; do not reuse Linux paths.
 Use `.\gradlew.bat` in PowerShell and the SDK's `platform-tools\adb.exe`.
 The required completion checks remain `spotlessCheck check assembleRelease`
 and, for Android changes, `connectedDebugAndroidTest`.
