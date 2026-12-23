@@ -14,7 +14,8 @@ devolve as mídias escolhidas ao aparelho, em `Pictures/Exportados` e
 | [`SPEC_Vault_Android.md`](SPEC_Vault_Android.md) | Requisitos, modelo de dados e limites de segurança |
 | [`docs/adr/`](docs/adr/README.md) | Decisões de arquitetura, formatos e medições |
 | [`docs/release.md`](docs/release.md) | Build assinado, guarda da chave e instalação |
-| [`docs/plan-export-and-backup.md`](docs/plan-export-and-backup.md) | Plano vigente: exportação (concluída) e backup (não iniciado) |
+| [`docs/plan-backup.md`](docs/plan-backup.md) | Plano vigente: backup e restauração, em 10 sessões, com o andamento |
+| [`docs/plan-export-and-backup.md`](docs/plan-export-and-backup.md) | Plano da exportação (concluída) e fatos da plataforma |
 | [`CLAUDE.md`](CLAUDE.md) | Regras de trabalho e ambiente |
 
 ## Requisitos

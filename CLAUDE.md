@@ -4,8 +4,9 @@ Galeria privada Android (fotos/vídeos) com criptografia em repouso, uso pessoal
 um aparelho, offline, sem nuvem/backup. Requisitos e limites:
 `SPEC_Vault_Android.md`. Decisões de arquitetura e segurança: `docs/adr/`.
 Versões concluídas: 1.0.0 (plano M0–M15) e 1.1.0 (exportação para a galeria,
-Atividade 1 de `docs/plan-export-and-backup.md`). A Atividade 2 (backup) não foi
-iniciada.
+Atividade 1 de `docs/plan-export-and-backup.md`). Plano vigente: backup e
+restauração (Atividade 2), dividido em sessões em `docs/plan-backup.md`; o
+andamento está na tabela do próprio arquivo.
 
 ## Antes de qualquer alteração
 

@@ -1,9 +1,9 @@
 # Plano — Exportar para a galeria e backup criptografado
 
 **Criado em:** 2026-12-23, sobre a versão 1.0.0 (`7694fa8`).
-**Estado:** Atividade 1 concluída na versão 1.1.0 (2026-12-23); Atividade 2 não
-iniciada. E1–E7 foram aprovadas; onde o texto da Atividade 1 divergir do
-ADR 0021, vale o ADR.
+**Estado:** Atividade 1 concluída na versão 1.1.0 (2026-12-23); Atividade 2
+planejada em sessões em [`plan-backup.md`](plan-backup.md). E1–E7 foram
+aprovadas; onde o texto da Atividade 1 divergir do ADR 0021, vale o ADR.
 
 | Atividade | Resultado | Versão | ADR |
 |---|---|---|---|
@@ -153,135 +153,5 @@ a pasta de destino, conversão de formato.
 
 ## Atividade 2 — Backup criptografado e restauração
 
-### Objetivo
-
-Gravar o Vault inteiro, cifrado, numa pasta escolhida pelo usuário (pendrive,
-cartão SD ou pasta depois copiada para um PC) e restaurá-lo num app recém
-instalado, no mesmo aparelho ou em outro com Android 13+ e arm64.
-
-### Por que é viável sem recriptografar
-
-As mídias são cifradas pelo keyset Tink, que não depende do aparelho. Só o
-slot de PIN (`K_pin`) e o slot biométrico (`K_bio`) dependem do Keystore. O
-payload protegido por eles (`KeyPayload`: chave do banco e keyset) pode ganhar
-um terceiro slot, aberto por um código de recuperação. Os objetos vão para o
-backup como estão, com o mesmo nome físico, porque a autenticação de cada
-objeto é vinculada ao nome (ADR 0008, D5).
-
-### Regra que muda
-
-A spec define "sem backup" (cabeçalho, 1.1 e 1.2) e "não criar uma porta dos
-fundos de recuperação" (2.4). O backup proposto é manual, local e cifrado;
-nuvem e backup automático do Android continuam proibidos. O código de
-recuperação é um segundo segredo com acesso total ao conteúdo do backup, e
-isso precisa ser aceito explicitamente no ADR 0022.
-
-### Decisões do ADR 0022
-
-| # | Decisão | Recomendação | Alternativas |
-|---|---|---|---|
-| B1 | Formato | Pasta com os objetos cifrados; os próximos backups copiam só os novos | Arquivo único: mais fácil de mover, mas refaz tudo a cada vez e o FAT32 limita arquivos a 4 GB |
-| B2 | Segredo | Código aleatório de 128 bits gerado pelo app, com dígitos de verificação | Senha do usuário: exige KDF forte (Argon2id, dependência nova) e depende da qualidade da senha. O PIN não serve: 10^6 combinações testáveis fora do aparelho |
-| B3 | Slot de backup | Chave derivada do código por HKDF-SHA256 e payload selado com AES-256-GCM, com cabeçalho versionado como AAD; primitivas do JCA/Tink | PBKDF2 já existente: custo sem ganho com 128 bits de entropia |
-| B4 | Código nos próximos backups | Guardar no banco cifrado o slot já selado e reutilizá-lo. O app não guarda o código. "Gerar novo código" cria outro slot | Pedir o código a cada backup |
-| B5 | Cópia do banco | Definir no spike: cópia do arquivo sob trava de escrita ou `VACUUM INTO` do SQLCipher | Exportar os metadados em formato próprio |
-| B6 | Miniaturas | Não copiar; são regeneradas sob demanda (ADR 0013, D6) | Copiar: restauração mais rápida de navegar, com o dobro de arquivos |
-| B7 | Itens excluídos do Vault | Removidos do backup depois de o novo backup ser confirmado | Manter para sempre no backup |
-| B8 | Restauração | Só com o app sem Vault, na tela de primeiro acesso | Mesclar com um Vault existente |
-
-Riscos a registrar no ADR:
-
-- Quem tiver a pasta e o código abre todo o conteúdo.
-- Gerar um código novo não invalida cópias antigas da pasta.
-- Sem o código, o backup não pode ser aberto.
-- A pasta revela a quantidade, o tamanho e as datas dos arquivos.
-- Os dois aparelhos ficam com as mesmas chaves de conteúdo.
-
-### Gravação do backup
-
-1. Pedir o PIN antes de criar ou trocar o código. Mostrar o código em tela com
-   `FLAG_SECURE`, sem clipboard, e pedir que o usuário o digite de volta.
-2. Escolher a pasta por SAF. O seletor em tela cheia pode disparar o bloqueio
-   automático "Imediatamente" (ADR 0019, D1); a escolha precisa sobreviver ao
-   desbloqueio, já que a pasta não é conteúdo do Vault.
-3. Impedir importação e exclusão durante a cópia.
-4. Copiar os objetos ausentes e conferir cada um relendo o destino.
-5. Copiar o banco com nome novo, depois o slot e, **por último**, o manifesto.
-   Um backup sem manifesto válido é incompleto. O anterior continua
-   utilizável até o novo ser confirmado.
-6. Só então remover o que ficou sem uso (B7).
-
-O bloqueio cancela a cópia. Como os objetos são imutáveis, a execução seguinte
-continua de onde parou.
-
-### Restauração
-
-1. Na tela de primeiro acesso, "Restaurar backup": pasta e código.
-2. Validar manifesto, versão, slot e espaço livre antes de copiar. Esquema
-   mais novo que o do app é recusado; mais antigo passa pelas migrações.
-3. Copiar para uma área de preparo privada, ainda cifrada. Decifrar cada
-   objeto em memória e comparar com o SHA-256 do banco.
-4. Limpar `import_operations`: as URIs são do aparelho antigo e nunca podem
-   gerar pedido de exclusão.
-5. Criar `K_pin` nova e um novo PIN. **Gravar `pin.slot` por último:** ele é o
-   que define o Vault como inicializado. A biometria é ativada de novo.
-6. Interrupção antes do passo 5 volta ao primeiro acesso; o preparo é retomado
-   ou descartado. Objeto corrompido é relatado e não impede restaurar o resto.
-
-A pasta de backup nunca é alterada pela restauração.
-
-### Etapas
-
-1. **Spike e ADR 0022.** Medir no aparelho a cópia do banco (B5) e o
-   desempenho do SAF com milhares de arquivos, com dados de teste. Escrever a
-   proposta e **aguardar aprovação**.
-2. **Código e slot.** Geração, codificação e verificação do código; slot de
-   backup; vetor dourado do formato v1, como em `app/src/test/resources/crypto/`.
-3. **Gravação.** Porta de armazenamento testável na JVM, implementação SAF,
-   cópia incremental e confirmação pelo manifesto.
-4. **Restauração.** Preparo, validação e criação do Vault a partir de um
-   payload existente em `VaultKeyManager`.
-5. **UI.** Backup em Configurações, com data do último e progresso;
-   restauração no primeiro acesso. Rever os textos "sem backup"
-   (`setup_warning_*`, `unrecoverable_*`, `settings_about_no_backup`).
-6. **Testes, documentação e versão 1.2.0.**
-7. **Ensaio de restauração** (ver abaixo).
-
-### Testes
-
-- **JVM:** código errado ou com erro de digitação; slot adulterado, truncado
-  ou de versão desconhecida; backup interrompido em cada passo mantém o
-  anterior; incremental não recopia; restauração interrompida em cada passo;
-  esquema antigo e novo; espaço insuficiente.
-- **Aparelho:** ciclo completo com pastas, fotos e vídeos, comparando os
-  hashes; pasta removida no meio; bloqueio durante a cópia; busca por conteúdo
-  em claro, PIN e código na pasta de backup, nos arquivos do app e no logcat.
-- **Ensaio, com o usuário:** backup do Vault real para um pendrive e
-  restauração em outro aparelho ou, na falta dele, no app debug, que convive
-  com o release. Comparar contagens e abrir amostras. A suíte instrumentada
-  apaga o Vault do debug, então não pode rodar durante o ensaio.
-
-### Critérios de aceite
-
-- Restauração real concluída, com contagens, pastas e hashes iguais.
-- Backup interrompido nunca inutiliza o anterior.
-- Nada em claro na pasta de backup, incluindo nomes de pastas e datas.
-- Sem o código, nenhum conteúdo abre.
-- Manifesto sem permissão nova e `allowBackup="false"` mantido.
-- As duas verificações Gradle da Atividade 1 verdes.
-
-### Fora do escopo
-
-Nuvem, backup agendado, transferência direta entre aparelhos, mesclar Vaults,
-restaurar itens avulsos.
-
----
-
-## Antes de resetar o aparelho
-
-1. Fazer um backup novo depois da última importação.
-2. Ensaiar a restauração.
-3. Guardar uma cópia da pasta **fora do aparelho**: o reset apaga a memória
-   interna.
-4. Guardar o código fora do aparelho e separado da pasta.
-5. Ter o APK assinado do Vault à mão.
+Objetivo, decisões, sessões de execução, critérios de aceite e a lista "Antes
+de resetar o aparelho" estão em [`plan-backup.md`](plan-backup.md).
